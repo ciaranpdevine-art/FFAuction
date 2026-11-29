@@ -235,7 +235,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "177"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "178"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -1367,20 +1367,47 @@ function makeWeekOwnerLookup(groupId, week) {
 
 function buildWeeklyReport(week, groupId, filterTeamId) {
   const seasonMode = week === null;
-  const ownerFor = seasonMode ? (pid) => findOwningTeam(data, pid, groupId) : makeWeekOwnerLookup(groupId, week);
-  let players = data.players.filter((p) => !!ownerFor(p.id));
-  if (filterTeamId) {
-    players = players.filter((p) => {
-      const o = ownerFor(p.id);
-      return o && o.id === filterTeamId;
+  let withWeekData;
+  if (seasonMode) {
+    // Season view: one row per spell of ownership, counting only the gameweeks that
+    // manager actually owned the player. A player bought in a window brings none of
+    // his earlier points or stats; one who was sold keeps his old manager's share.
+    const teams = groupTeams(data, groupId);
+    const teamById = {};
+    teams.forEach((t) => { teamById[t.id] = t; });
+    withWeekData = [];
+    getAllOwnershipEntries(data).forEach((o) => {
+      const owner = teamById[o.teamId];
+      if (!owner || (filterTeamId && owner.id !== filterTeamId)) return;
+      const p = data.players.find((pp) => pp.id === o.playerId);
+      if (!p) return;
+      const from = Math.max(1, o.fromWeek);
+      const to = o.toWeek === null ? data.totalWeeks : Math.min(data.totalWeeks, o.toWeek);
+      let points = 0;
+      const stats = { minutes: 0, goals: 0, assists: 0, cleanSheets: 0, yellowCards: 0, redCards: 0, saves: 0, goalsConceded: 0, defcon: 0, bonusPoints: 0 };
+      for (let w = from; w <= to; w++) {
+        points += ((data.scores[p.id] || {})[w]) || 0;
+        const st = ((data.playerStats || {})[p.id] || {})[w] || {};
+        Object.keys(stats).forEach((k) => { stats[k] += st[k] || 0; });
+      }
+      withWeekData.push({ player: p, points, stats, owner });
+    });
+  } else {
+    const ownerFor = makeWeekOwnerLookup(groupId, week);
+    let players = data.players.filter((p) => !!ownerFor(p.id));
+    if (filterTeamId) {
+      players = players.filter((p) => {
+        const o = ownerFor(p.id);
+        return o && o.id === filterTeamId;
+      });
+    }
+    withWeekData = players.map((p) => {
+      const owner = ownerFor(p.id);
+      const points = (data.scores[p.id] || {})[week];
+      const stats = (((data.playerStats || {})[p.id] || {})[week] || {});
+      return { player: p, points, stats, owner };
     });
   }
-  const withWeekData = players.map((p) => {
-    const owner = ownerFor(p.id);
-    const points = seasonMode ? getPlayerSeasonPoints(p.id) : (data.scores[p.id] || {})[week];
-    const stats = seasonMode ? getPlayerSeasonStats(p.id) : (((data.playerStats || {})[p.id] || {})[week] || {});
-    return { player: p, points, stats, owner };
-  });
 
   const withPoints = seasonMode ? withWeekData : withWeekData.filter((x) => x.points !== undefined);
   const maxPoints = withPoints.length ? Math.max(...withPoints.map((x) => x.points)) : null;
