@@ -248,7 +248,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "184"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "185"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -383,6 +383,8 @@ let playerMinsModalId = null;
 let fixtureModalId = null;
 let leaderboardStatKey = null;
 let leaderboardExpandedTeam = null;
+let bestBuysView = "buys"; // buys | window | duds | sold
+let bestBuysWindowId = null;
 let playerPhotoModalId = null;
 let compareModalOpen = false;
 let compareAId = null;
@@ -1234,6 +1236,35 @@ function renderTeamOfTheWeek(groupId) {
   `;
 }
 
+// Best signings of a transfer window: points scored since each signing, versus what was paid.
+function getWindowsWithSignings(groupId) {
+  const teams = groupTeams(data, groupId);
+  const ids = new Set((data.transferLog || []).filter((t) => t.type === "signed" && teams.some((tm) => tm.id === t.teamId)).map((t) => t.windowId));
+  return (data.transferWindows || []).filter((w) => ids.has(w.id));
+}
+function buildWindowBuys(groupId, windowId) {
+  const teams = groupTeams(data, groupId);
+  const ownership = getAllOwnershipEntries(data);
+  let lastWeek = 0;
+  data.players.forEach((p) => Object.keys(data.scores[p.id] || {}).forEach((w) => { if ((data.scores[p.id] || {})[w] !== undefined) lastWeek = Math.max(lastWeek, Number(w)); }));
+  return (data.transferLog || [])
+    .filter((t) => t.type === "signed" && t.windowId === windowId && teams.some((tm) => tm.id === t.teamId))
+    .map((t) => {
+      const p = data.players.find((pp) => pp.id === t.playerId);
+      const team = teams.find((tm) => tm.id === t.teamId);
+      if (!p || !team || t.week > lastWeek) return null;
+      const spell = ownership.find((o) => o.playerId === t.playerId && o.teamId === t.teamId && o.fromWeek === t.week);
+      const to = spell && spell.toWeek !== null ? Math.min(spell.toWeek, lastWeek) : lastWeek;
+      let points = 0;
+      for (let w = t.week; w <= to; w++) points += ((data.scores[p.id] || {})[w]) || 0;
+      const cost = t.cost || 0;
+      return { player: p, owner: team, cost, points, value: cost > 0 ? points / cost : 0, note: `${to - t.week + 1} wk${to - t.week ? "s" : ""} owned` };
+    })
+    .filter(Boolean)
+    .sort((a, b) => (b.value - a.value) || (b.points - a.points))
+    .slice(0, 10);
+}
+
 function renderBestBuysAndDuds(groupId) {
   const { bestBuys, completeDuds, soldDuds } = buildBestBuysAndDuds(groupId);
   const row = (x) => `
@@ -1249,22 +1280,28 @@ function renderBestBuysAndDuds(groupId) {
       </div>
     </div>
   `;
-  return `
-    <div style="margin-bottom:18px;">
-      <div class="group-label">🏅 Best Buys — top 10 by value (points while owned ÷ cost)</div>
-      ${bestBuys.length ? `<div class="list-card">${bestBuys.map(row).join("")}</div>` : `<div class="muted" style="padding:4px 2px;">Nothing recorded yet.</div>`}
-    </div>
-    <div>
-      <div class="group-label">🥶 Complete Duds — lowest 10 by points (owned 3+ gameweeks)</div>
-      ${completeDuds.length ? `<div class="list-card">${completeDuds.map(row).join("")}</div>` : `<div class="muted" style="padding:4px 2px;">Nothing recorded yet.</div>`}
-    </div>
-    ${soldDuds.length ? `
-    <div style="margin-top:18px;">
-      <div class="group-label">🗑️ Sold in the transfer window — biggest duds</div>
-      <div class="muted" style="margin:2px 2px 8px;font-size:12.5px;">The 10 lowest-scoring players managers sold, by points scored before they were sold.</div>
-      <div class="list-card">${soldDuds.map(row).join("")}</div>
-    </div>` : ""}
-  `;
+  const windows = getWindowsWithSignings(groupId);
+  if (!windows.some((w) => w.id === bestBuysWindowId)) bestBuysWindowId = windows.length ? windows[windows.length - 1].id : null;
+  const views = [["buys", "🏅", "Best Buys"], ["window", "🛒", "Window Buys"], ["duds", "🥶", "Duds"], ["sold", "🗑️", "Sold Duds"]];
+  const chips = `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;">${views.map(([k, ico, label]) => `
+    <button class="rt-btn ${bestBuysView === k ? "active" : ""}" style="grid-column:auto;flex:1 1 calc(50% - 4px);flex-direction:row;gap:6px;padding:9px 8px;" data-action="set-bestbuys-view" data-view="${k}"><span>${ico}</span><span>${label}</span></button>`).join("")}</div>`;
+  const section = (title, hint, list) => `
+    <div class="group-label">${title}</div>
+    <div class="muted" style="margin:2px 2px 8px;font-size:12.5px;">${hint}</div>
+    ${list.length ? `<div class="list-card">${list.map(row).join("")}</div>` : `<div class="muted" style="padding:4px 2px;">Nothing recorded yet.</div>`}`;
+  let body = "";
+  if (bestBuysView === "buys") {
+    body = section("🏅 Best Buys — top 10 by value", "Points scored while owned, divided by what was paid.", bestBuys);
+  } else if (bestBuysView === "window") {
+    const win = windows.find((w) => w.id === bestBuysWindowId);
+    const picker = windows.length > 1 ? `<select class="select" id="bestbuys-window-select" style="margin-bottom:12px;">${windows.map((w) => `<option value="${w.id}" ${w.id === bestBuysWindowId ? "selected" : ""}>${esc(w.name)}</option>`).join("")}</select>` : "";
+    body = picker + section(`🛒 Best signings${win ? " — " + esc(win.name) : ""}`, "Top 10 transfer-window signings by points per £m since they joined.", win ? buildWindowBuys(groupId, win.id) : []);
+  } else if (bestBuysView === "duds") {
+    body = section("🥶 Complete Duds — lowest 10 by points", "Players currently owned for 3+ gameweeks, fewest points while owned.", completeDuds);
+  } else {
+    body = section("🗑️ Sold in the transfer window — biggest duds", "The 10 lowest-scoring players managers sold, by points scored before they were sold.", soldDuds);
+  }
+  return chips + body;
 }
 
 // "What if there had been no transfer window?" For each manager, compare the points
@@ -4089,6 +4126,8 @@ function bindEvents() {
     if (scrollPositions[id]) el.scrollLeft = scrollPositions[id];
     el.addEventListener("scroll", () => { scrollPositions[id] = el.scrollLeft; });
   });
+  const bbWindowSelect = document.getElementById("bestbuys-window-select");
+  if (bbWindowSelect) bbWindowSelect.addEventListener("change", (e) => { bestBuysWindowId = e.target.value; render(); });
   const weekSelect = document.getElementById("score-week-select");
   if (weekSelect) weekSelect.addEventListener("change", (e) => {
     scoreWeek = Number(e.target.value);
@@ -4233,6 +4272,7 @@ function handleAction(e) {
     render();
   }
   else if (action === "remove-gh-token") { try { localStorage.removeItem(GH_TOKEN_KEY); } catch (e) {} notifyStatus = null; render(); }
+  else if (action === "set-bestbuys-view") { bestBuysView = el.dataset.view; render(); }
   else if (action === "toggle-more-menu") { moreMenuOpen = !moreMenuOpen; render(); }
   else if (action === "toggle-push") { togglePush(); }
   else if (action === "test-local-notification") { testLocalNotification(); }
