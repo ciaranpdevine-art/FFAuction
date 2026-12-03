@@ -63,6 +63,11 @@
   .week-bar { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 12px; margin-bottom: 8px; }
   .week-chip { background: transparent; color: var(--muted); border: 1px solid var(--line); border-radius: 20px; padding: 6px 14px; font-size: 13px; font-weight: 600; white-space: nowrap; }
   .week-chip.active { background: var(--pitch); color: var(--chalk); border-color: var(--pitch); }
+  .report-tabs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-bottom: 16px; }
+  .rt-btn { grid-column: span 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 11px 6px; background: #fff; color: var(--ink); border: 1.5px solid var(--line); border-radius: 12px; font-family: inherit; font-size: 13px; font-weight: 700; line-height: 1.2; text-align: center; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .rt-btn:nth-child(n+4) { grid-column: span 3; flex-direction: row; gap: 8px; }
+  .rt-btn .rt-ico { font-size: 20px; line-height: 1; }
+  .rt-btn.active { background: var(--pitch); border-color: var(--pitch); color: #fff; box-shadow: 0 2px 6px rgba(0,0,0,0.18); }
   .mode-toggle { display: flex; gap: 6px; overflow-x: auto; background: #F0EAD9; border-radius: 12px; padding: 4px; margin-bottom: 16px; }
   .mode-btn { flex: 0 0 auto; padding: 9px 14px; border-radius: 9px; font-size: 13.5px; font-weight: 700; color: var(--muted); white-space: nowrap; }
   .mode-btn.active { background: #fff; color: var(--pitch); box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
@@ -243,7 +248,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "183"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "184"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -3918,6 +3923,18 @@ function renderLeaderboardStatModal() {
   `;
 }
 
+function renderReportTabs() {
+  const tabs = [
+    ["weekly", "📋", "Weekly Report"],
+    ["leaderboard", "🏆", "Leaderboard"],
+    ["bestbuys", "💰", "Buys & Duds"],
+    ["totw", "⭐", "Team of the Week"],
+    ["impact", "🔀", "Transfer Impact"],
+  ];
+  return `<div class="report-tabs">${tabs.map(([key, ico, label]) => `
+    <button class="rt-btn ${reportSubTab === key ? "active" : ""}" data-action="set-report-subtab" data-subtab="${key}"><span class="rt-ico">${ico}</span><span>${label}</span></button>`).join("")}</div>`;
+}
+
 function renderCupGamesAdmin() {
   const games = (data.cupGames || []).filter((g) => (g.groupId || defaultGroupId(data)) === adminGroupId);
   const cupGamesEnabled = (data.cupGamesEnabledByGroup || {})[adminGroupId] !== false;
@@ -3961,13 +3978,7 @@ function renderReportPublic() {
   return `
     <div class="card">
       <h2 class="card-title">Weekly Report</h2>
-      <div class="pitch-toggle" style="margin-bottom:14px;">
-        <button class="${reportSubTab === "weekly" ? "active" : ""}" data-action="set-report-subtab" data-subtab="weekly">Weekly Report</button>
-        <button class="${reportSubTab === "leaderboard" ? "active" : ""}" data-action="set-report-subtab" data-subtab="leaderboard">Manager Leaderboard</button>
-        <button class="${reportSubTab === "bestbuys" ? "active" : ""}" data-action="set-report-subtab" data-subtab="bestbuys">Best Buys & Duds</button>
-        <button class="${reportSubTab === "totw" ? "active" : ""}" data-action="set-report-subtab" data-subtab="totw">Team of the Week</button>
-        <button class="${reportSubTab === "impact" ? "active" : ""}" data-action="set-report-subtab" data-subtab="impact">Transfer Impact</button>
-      </div>
+      ${renderReportTabs()}
       ${reportSubTab === "leaderboard" ? renderManagerLeaderboard(activeGroupId) : reportSubTab === "bestbuys" ? renderBestBuysAndDuds(activeGroupId) : reportSubTab === "totw" ? renderTeamOfTheWeek(activeGroupId) : reportSubTab === "impact" ? renderTransferImpact(activeGroupId) : `
       <div class="add-row" style="margin-bottom:14px;flex-wrap:wrap;">
         <select class="select" id="report-week-select" style="width:auto;">
@@ -3997,13 +4008,7 @@ function renderWeeklyReportAdmin(weekOptions) {
         Show the "Report" tab to users
       </label>
       <p class="muted">Admin-only for now, so you can check it looks right before making it public. Pulls together whichever week's Points/Goals/Assists/Clean Sheets you've already entered.</p>
-      <div class="pitch-toggle" style="margin-bottom:14px;">
-        <button class="${reportSubTab === "weekly" ? "active" : ""}" data-action="set-report-subtab" data-subtab="weekly">Weekly Report</button>
-        <button class="${reportSubTab === "leaderboard" ? "active" : ""}" data-action="set-report-subtab" data-subtab="leaderboard">Manager Leaderboard</button>
-        <button class="${reportSubTab === "bestbuys" ? "active" : ""}" data-action="set-report-subtab" data-subtab="bestbuys">Best Buys & Duds</button>
-        <button class="${reportSubTab === "totw" ? "active" : ""}" data-action="set-report-subtab" data-subtab="totw">Team of the Week</button>
-        <button class="${reportSubTab === "impact" ? "active" : ""}" data-action="set-report-subtab" data-subtab="impact">Transfer Impact</button>
-      </div>
+      ${renderReportTabs()}
       ${reportSubTab === "leaderboard" ? renderManagerLeaderboard(adminGroupId) : reportSubTab === "bestbuys" ? renderBestBuysAndDuds(adminGroupId) : reportSubTab === "totw" ? renderTeamOfTheWeek(adminGroupId) : reportSubTab === "impact" ? renderTransferImpact(adminGroupId) : `
       <div class="add-row" style="margin-bottom:14px;flex-wrap:wrap;">
         <select class="select" id="report-week-select" style="width:auto;">
