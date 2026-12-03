@@ -243,7 +243,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "179"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "180"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -2466,23 +2466,36 @@ function renderPitchView(team) {
     lastSeenTotalWeeksForPitch = data.totalWeeks;
   }
   const weekOptions = Array.from({ length: FIXTURE_WEEKS }, (_, i) => i + 1);
+  // Who this manager actually owned in the chosen week (so pre-window weeks show the
+  // old squad, not the signings made later).
+  const weekRoster = getAllOwnershipEntries(data)
+    .filter((o) => o.teamId === team.id && o.fromWeek <= pitchViewWeek && (o.toWeek === null || pitchViewWeek <= o.toWeek))
+    .map((o) => data.players.find((pp) => pp.id === o.playerId))
+    .filter(Boolean)
+    .filter((p, i, arr) => arr.findIndex((q) => q.id === p.id) === i);
+  const usingWeekRoster = weekRoster.length > 0;
+  const rosterForPitch = usingWeekRoster ? weekRoster : team.roster;
+  // Formation that fits the squad as it was that week.
+  const posCount = (pos) => rosterForPitch.filter((p) => p.position === pos).length;
+  const fitKey = `${posCount("DEF")}${posCount("MID")}${posCount("FWD")}`;
+  const pitchCounts = FORMATIONS[fitKey] && posCount("GK") === 1 ? FORMATIONS[fitKey] : counts;
   const rows = [];
   ["GK", "DEF", "MID", "FWD"].forEach((pos) => {
-    const n = counts[pos] || 0;
+    const n = pitchCounts[pos] || 0;
     if (!n) return;
-    const playersInPos = team.roster.filter((p) => p.position === pos);
+    const playersInPos = rosterForPitch.filter((p) => p.position === pos);
     const cards = [];
     for (let i = 0; i < n; i++) cards.push(playersInPos[i] || null);
     rows.push(cards);
   });
-  const yetToPlay = team.roster.filter((p) => (data.scores[p.id] || {})[pitchViewWeek] === undefined).length;
-  const weeklyTotal = team.roster.reduce((sum, p) => sum + ((data.scores[p.id] || {})[pitchViewWeek] || 0), 0);
+  const yetToPlay = rosterForPitch.filter((p) => (data.scores[p.id] || {})[pitchViewWeek] === undefined).length;
+  const weeklyTotal = rosterForPitch.reduce((sum, p) => sum + ((data.scores[p.id] || {})[pitchViewWeek] || 0), 0);
   return `
     <div style="padding:14px 16px 0;">
       <div class="week-bar" data-scroll-id="pitch-weekbar">
         ${weekOptions.map((w) => `<button class="week-chip ${pitchViewWeek === w ? "active" : ""}" data-action="select-pitch-week" data-week="${w}">Wk ${w}</button>`).join("")}
       </div>
-      <p style="font-style:italic;margin:0 0 10px;color:var(--muted);font-size:12.5px;">${yetToPlay} of your ${team.roster.length} players yet to play in Week ${pitchViewWeek}</p>
+      <p style="font-style:italic;margin:0 0 10px;color:var(--muted);font-size:12.5px;">${yetToPlay} of your ${rosterForPitch.length} players yet to play in Week ${pitchViewWeek}</p>
     </div>
     <div style="padding:0 16px 14px;">
       <div class="pitch-wrap">
