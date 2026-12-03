@@ -243,7 +243,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "181"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "182"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -1121,7 +1121,7 @@ function renderManagerLeaderboard(groupId) {
     <div>
       ${leaders.map((l) => `
         <div style="margin-bottom:14px;cursor:pointer;" data-action="show-leaderboard-stat" data-stat="${l.key}">
-          <div class="group-label">${l.emoji} ${l.label} <span class="muted" style="margin:0;font-weight:400;">· tap for all managers ›</span></div>
+          <div class="group-label">${l.emoji} ${l.label}</div>
           ${l.winners.length
             ? `<div style="padding:4px 2px;"><strong>${l.max}</strong> — ${l.winners.map((w) => esc(w.team.name)).join(", ")}</div>`
             : `<div class="muted" style="padding:4px 2px;">None recorded yet.</div>`}
@@ -1129,13 +1129,13 @@ function renderManagerLeaderboard(groupId) {
       `).join("")}
       ${["highest", "lowest"].map((k) => `
       <div style="margin-bottom:14px;cursor:pointer;" data-action="show-leaderboard-stat" data-stat="${k}">
-        <div class="group-label">${k === "highest" ? "🚀 Highest gameweek score" : "📉 Lowest gameweek score"} <span class="muted" style="margin:0;font-weight:400;">· tap for all managers ›</span></div>
+        <div class="group-label">${k === "highest" ? "🚀 Highest gameweek score" : "📉 Lowest gameweek score"}</div>
         ${extremes
           ? `<div style="padding:4px 2px;"><strong>${extremes[k === "highest" ? "hi" : "lo"]}</strong> pts — ${extremes[k].map((e) => `${esc(e.team.name)} <span class="muted">(Week ${e.week})</span>`).join(", ")}</div>`
           : `<div class="muted" style="padding:4px 2px;">None recorded yet.</div>`}
       </div>`).join("")}
       <div style="margin-bottom:14px;cursor:pointer;" data-action="show-leaderboard-stat" data-stat="fairplay">
-        <div class="group-label">🕊️ Fairplay Award <span class="muted" style="margin:0;font-weight:400;">· tap for all managers ›</span></div>
+        <div class="group-label">🕊️ Fairplay Award</div>
         ${fairplay
           ? `<div style="padding:4px 2px;"><strong>${fairplay.min}</strong> card${fairplay.min === 1 ? "" : "s"} — ${fairplay.winners.map((w) => `${esc(w.team.name)} <span class="muted">(${w.yellow} 🟨, ${w.red} 🟥)</span>`).join(", ")}</div>
              <div class="muted" style="padding:0 2px;font-size:12px;">Fewest yellow and red cards combined.</div>`
