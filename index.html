@@ -243,7 +243,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "180"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "181"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -376,6 +376,7 @@ let playerWeekDetail = null; // { playerId, week }
 let playerSeasonStatsModalId = null;
 let playerMinsModalId = null;
 let fixtureModalId = null;
+let leaderboardStatKey = null;
 let playerPhotoModalId = null;
 let compareModalOpen = false;
 let compareAId = null;
@@ -849,6 +850,7 @@ function render() {
     </main>
     ${renderFooter()}
     ${renderFixtureModal()}
+    ${renderLeaderboardStatModal()}
     ${renderPlayerPointsModal()}
     ${renderPlayerWeekDetailModal()}
     ${renderPlayerSeasonStatsModal()}
@@ -1108,7 +1110,7 @@ function buildGameweekExtremes(groupId) {
   if (!entries.length) return null;
   const hi = Math.max(...entries.map((e) => e.pts));
   const lo = Math.min(...entries.map((e) => e.pts));
-  return { hi, lo, highest: entries.filter((e) => e.pts === hi), lowest: entries.filter((e) => e.pts === lo) };
+  return { hi, lo, entries, highest: entries.filter((e) => e.pts === hi), lowest: entries.filter((e) => e.pts === lo) };
 }
 
 function renderManagerLeaderboard(groupId) {
@@ -1118,22 +1120,22 @@ function renderManagerLeaderboard(groupId) {
   return `
     <div>
       ${leaders.map((l) => `
-        <div style="margin-bottom:14px;">
-          <div class="group-label">${l.emoji} ${l.label}</div>
+        <div style="margin-bottom:14px;cursor:pointer;" data-action="show-leaderboard-stat" data-stat="${l.key}">
+          <div class="group-label">${l.emoji} ${l.label} <span class="muted" style="margin:0;font-weight:400;">· tap for all managers ›</span></div>
           ${l.winners.length
             ? `<div style="padding:4px 2px;"><strong>${l.max}</strong> — ${l.winners.map((w) => esc(w.team.name)).join(", ")}</div>`
             : `<div class="muted" style="padding:4px 2px;">None recorded yet.</div>`}
         </div>
       `).join("")}
       ${["highest", "lowest"].map((k) => `
-      <div style="margin-bottom:14px;">
-        <div class="group-label">${k === "highest" ? "🚀 Highest gameweek score" : "📉 Lowest gameweek score"}</div>
+      <div style="margin-bottom:14px;cursor:pointer;" data-action="show-leaderboard-stat" data-stat="${k}">
+        <div class="group-label">${k === "highest" ? "🚀 Highest gameweek score" : "📉 Lowest gameweek score"} <span class="muted" style="margin:0;font-weight:400;">· tap for all managers ›</span></div>
         ${extremes
           ? `<div style="padding:4px 2px;"><strong>${extremes[k === "highest" ? "hi" : "lo"]}</strong> pts — ${extremes[k].map((e) => `${esc(e.team.name)} <span class="muted">(Week ${e.week})</span>`).join(", ")}</div>`
           : `<div class="muted" style="padding:4px 2px;">None recorded yet.</div>`}
       </div>`).join("")}
-      <div style="margin-bottom:14px;">
-        <div class="group-label">🕊️ Fairplay Award</div>
+      <div style="margin-bottom:14px;cursor:pointer;" data-action="show-leaderboard-stat" data-stat="fairplay">
+        <div class="group-label">🕊️ Fairplay Award <span class="muted" style="margin:0;font-weight:400;">· tap for all managers ›</span></div>
         ${fairplay
           ? `<div style="padding:4px 2px;"><strong>${fairplay.min}</strong> card${fairplay.min === 1 ? "" : "s"} — ${fairplay.winners.map((w) => `${esc(w.team.name)} <span class="muted">(${w.yellow} 🟨, ${w.red} 🟥)</span>`).join(", ")}</div>
              <div class="muted" style="padding:0 2px;font-size:12px;">Fewest yellow and red cards combined.</div>`
@@ -3812,6 +3814,61 @@ async function sendAdminNotification() {
   render();
 }
 
+// Tap a Manager Leaderboard category: every manager ranked for that stat.
+function renderLeaderboardStatModal() {
+  if (!leaderboardStatKey) return "";
+  const groupId = activeGroupId;
+  const key = leaderboardStatKey;
+  let title = "", sub = "", rows = []; // rows: {name, main, note, value}
+  if (["goals", "assists", "cleanSheets", "yellowCards", "redCards"].includes(key)) {
+    const meta = buildManagerLeaderboard(groupId).find((l) => l.key === key);
+    title = `${meta.emoji} ${meta.label}`;
+    sub = "While each player was in that manager's squad.";
+    rows = computeManagerStatTotals(groupId).map((t) => ({ name: t.team.name, value: t.sums[key], main: String(t.sums[key]), note: "" }));
+    rows.sort((a, b) => b.value - a.value);
+  } else if (key === "highest" || key === "lowest") {
+    const ex = buildGameweekExtremes(groupId);
+    title = key === "highest" ? "🚀 Highest gameweek score" : "📉 Lowest gameweek score";
+    sub = `Each manager's ${key === "highest" ? "best" : "worst"} completed gameweek.`;
+    if (ex) {
+      const best = {};
+      ex.entries.forEach((e) => {
+        const cur = best[e.team.id];
+        if (!cur || (key === "highest" ? e.pts > cur.pts : e.pts < cur.pts)) best[e.team.id] = e;
+      });
+      rows = Object.values(best).map((e) => ({ name: e.team.name, value: e.pts, main: `${e.pts} pts`, note: `Week ${e.week}` }));
+      rows.sort((a, b) => key === "highest" ? b.value - a.value : a.value - b.value);
+    }
+  } else if (key === "fairplay") {
+    title = "🕊️ Fairplay Award";
+    sub = "Fewest yellow and red cards combined wins.";
+    rows = computeManagerStatTotals(groupId).map((t) => ({ name: t.team.name, value: t.sums.yellowCards + t.sums.redCards, main: `${t.sums.yellowCards + t.sums.redCards} cards`, note: `${t.sums.yellowCards} 🟨 · ${t.sums.redCards} 🟥` }));
+    rows.sort((a, b) => a.value - b.value);
+  }
+  // Shared ranks for ties (1, 1, 3 …).
+  let lastVal = null, lastRank = 0;
+  rows.forEach((r, i) => { if (r.value !== lastVal) { lastRank = i + 1; lastVal = r.value; } r.rank = lastRank; });
+  const topRank = rows.length ? rows[0].rank : null;
+  const allZero = rows.length && rows.every((r) => r.value === 0) && !["fairplay", "lowest"].includes(key);
+  return `
+    <div class="modal-backdrop" data-action="close-leaderboard-stat">
+      <div class="modal-box">
+        <div class="modal-header">
+          <span class="modal-title">${title}</span>
+          <button class="modal-close-btn" data-action="close-leaderboard-stat">✕</button>
+        </div>
+        <div class="muted" style="padding:0 16px 8px;margin:0;font-size:12px;">${sub}</div>
+        ${rows.length ? rows.map((r) => `
+          <div style="display:flex;align-items:center;gap:10px;padding:10px 16px;border-top:1px solid var(--line);${r.rank === topRank && !allZero ? "background:rgba(212,165,55,0.12);" : ""}">
+            <span style="width:22px;font-weight:700;color:${r.rank === topRank && !allZero ? "#D4A537" : "var(--muted)"};">${r.rank}</span>
+            <span style="flex:1;min-width:0;font-weight:600;">${esc(r.name)}${r.note ? ` <span class="muted" style="margin:0;font-weight:400;font-size:12px;">${esc(r.note)}</span>` : ""}</span>
+            <strong style="font-family:'IBM Plex Mono', monospace;white-space:nowrap;">${esc(r.main)}</strong>
+          </div>`).join("") : `<div class="muted" style="padding:14px 16px;margin:0;">None recorded yet.</div>`}
+      </div>
+    </div>
+  `;
+}
+
 function renderCupGamesAdmin() {
   const games = (data.cupGames || []).filter((g) => (g.groupId || defaultGroupId(data)) === adminGroupId);
   const cupGamesEnabled = (data.cupGamesEnabledByGroup || {})[adminGroupId] !== false;
@@ -4133,6 +4190,12 @@ function handleAction(e) {
   else if (action === "close-player-week-detail") {
     if (el.classList.contains("modal-backdrop") && e.target !== el) return;
     playerWeekDetail = null;
+    render();
+  }
+  else if (action === "show-leaderboard-stat") { leaderboardStatKey = el.dataset.stat; render(); }
+  else if (action === "close-leaderboard-stat") {
+    if (el.classList.contains("modal-backdrop") && e.target !== el) return;
+    leaderboardStatKey = null;
     render();
   }
   else if (action === "show-fixture") { fixtureModalId = el.dataset.fixtureId; render(); }
