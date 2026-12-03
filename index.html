@@ -104,18 +104,26 @@
   .pitch-toggle { display: flex; gap: 4px; background: #F0EAD9; border-radius: 12px; padding: 4px; margin-bottom: 14px; }
   .pitch-toggle button { flex: 1; padding: 8px 4px; border-radius: 9px; font-size: 11.5px; font-weight: 700; color: var(--muted); }
   .pitch-toggle button.active { background: #fff; color: var(--pitch); box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
-  .pitch-wrap { position: relative; background: linear-gradient(180deg, #2D6A4F 0%, #234D35 100%); border-radius: 14px; padding: 38px 4px 22px; overflow: hidden; }
-  .pitch-wrap::before { content: ""; position: absolute; top: 50%; left: 50%; width: 78px; height: 78px; border: 1px solid rgba(255,255,255,0.22); border-radius: 50%; transform: translate(-50%,-50%); pointer-events: none; }
-  .pitch-wrap::after { content: ""; position: absolute; top: 50%; left: 8px; right: 8px; height: 1px; background: rgba(255,255,255,0.22); pointer-events: none; }
-  .pitch-row { display: flex; justify-content: space-evenly; gap: 4px; position: relative; z-index: 1; margin-bottom: 20px; }
+  .pitch-wrap { position: relative; border-radius: 16px; padding: 38px 4px 20px; overflow: hidden; border: 2px solid rgba(255,255,255,0.28);
+    background: repeating-linear-gradient(180deg, #3E8E5A 0, #3E8E5A 56px, #378553 56px, #378553 112px); box-shadow: inset 0 0 40px rgba(0,0,0,0.18); }
+  .pitch-wrap::before { content: ""; position: absolute; top: 50%; left: 50%; width: 92px; height: 92px; border: 2px solid rgba(255,255,255,0.32); border-radius: 50%; transform: translate(-50%,-50%); pointer-events: none; }
+  .pitch-wrap::after { content: ""; position: absolute; top: 50%; left: 0; right: 0; height: 2px; background: rgba(255,255,255,0.32); pointer-events: none; }
+  .pitch-box { position: absolute; left: 24%; right: 24%; border: 2px solid rgba(255,255,255,0.32); pointer-events: none; }
+  .pitch-box.top { top: 0; height: 13%; border-top: none; }
+  .pitch-box.bottom { bottom: 0; height: 13%; border-bottom: none; }
+  .pitch-box.six.top { left: 36%; right: 36%; height: 6%; }
+  .pitch-box.six.bottom { left: 36%; right: 36%; height: 6%; }
+  .pitch-row { display: flex; justify-content: space-evenly; gap: 2px; position: relative; z-index: 1; margin-bottom: 18px; }
   .pitch-row:last-child { margin-bottom: 0; }
-  .pitch-card { display: flex; flex-direction: column; background: #fff; border-radius: 8px; padding: 7px 4px; text-align: center; flex: 1; min-width: 0; max-width: 100px; box-shadow: 0 1px 4px rgba(0,0,0,0.28); }
-  .pitch-card.empty { background: rgba(255,255,255,0.35); box-shadow: none; }
-  .pitch-card-flags { font-size: 9.5px; line-height: 1; }
-  .pitch-card-name { font-size: 11px; font-weight: 700; color: var(--ink); line-height: 1.15; word-break: break-word; }
-  .pitch-card-club { font-size: 9px; color: var(--muted); font-weight: 600; line-height: 1.15; word-break: break-word; margin-top: 2px; }
-  .pitch-card-fixture { font-size: 8.5px; color: var(--turf); font-weight: 700; line-height: 1.15; word-break: break-word; margin-top: 3px; }
-  .pitch-card-gwpts { display: inline-block; align-self: center; margin-top: auto; padding: 2px 7px; padding-top: 6px; background: var(--ink); color: var(--chalk); font-family: 'IBM Plex Mono', monospace; font-weight: 700; font-size: 10.5px; border-radius: 5px; }
+  .pitch-card { display: flex; flex-direction: column; align-items: center; flex: 1; min-width: 0; max-width: 96px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .pitch-card img { pointer-events: none; }
+  .pitch-card.empty { opacity: 0.4; }
+  .pc-photo { position: relative; width: 54px; height: 54px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,0.35); display: flex; align-items: center; justify-content: center; font-weight: 700; color: var(--muted); font-size: 15px; }
+  .pc-flags { position: absolute; top: -7px; left: -4px; font-size: 12px; line-height: 1; z-index: 2; filter: drop-shadow(0 1px 1px rgba(0,0,0,0.4)); }
+  .pc-pts { position: absolute; top: -5px; right: -9px; min-width: 24px; padding: 2px 6px; background: #1E1B3A; color: #fff; font-family: 'IBM Plex Mono', monospace; font-weight: 700; font-size: 12px; line-height: 1.2; border-radius: 999px; text-align: center; border: 1.5px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.4); z-index: 2; }
+  .pc-pts.none { background: rgba(30,27,58,0.55); font-weight: 500; }
+  .pc-name { margin-top: -6px; position: relative; z-index: 1; background: #fff; color: var(--ink); font-size: 11px; font-weight: 700; line-height: 1.2; padding: 6px 6px 2px; border-radius: 7px 7px 0 0; max-width: 100%; box-sizing: border-box; min-width: 64px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-shadow: 0 1px 3px rgba(0,0,0,0.3); }
+  .pc-fix { background: #6B7280; color: #fff; font-size: 10px; font-weight: 700; line-height: 1.2; padding: 3px 6px; border-radius: 0 0 7px 7px; min-width: 64px; box-sizing: border-box; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,0.3); }
   .roster-card-title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
   .roster-card-title { display: flex; align-items: center; flex-wrap: nowrap; font-family: 'Bebas Neue', sans-serif; font-size: 19px; color: var(--pitch); letter-spacing: 0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .roster-totals { display: flex; gap: 8px; justify-content: flex-end; flex-shrink: 0; }
@@ -235,7 +243,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "178"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "179"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -2417,22 +2425,35 @@ function renderLeagueSnapshot(team, week) {
   `;
 }
 
+const CLUB_CODES = {
+  "arsenal": "ARS", "aston villa": "AVL", "bournemouth": "BOU", "brentford": "BRE", "brighton": "BHA", "burnley": "BUR", "chelsea": "CHE",
+  "coventry": "COV", "crystal palace": "CRY", "everton": "EVE", "fulham": "FUL", "hull": "HUL", "ipswich": "IPS", "leeds": "LEE", "leicester": "LEI",
+  "liverpool": "LIV", "man city": "MCI", "man utd": "MUN", "newcastle": "NEW", "nottingham forest": "NFO", "nott'm forest": "NFO", "sunderland": "SUN",
+  "spurs": "TOT", "tottenham": "TOT", "west ham": "WHU", "wolves": "WOL", "southampton": "SOU", "sheffield utd": "SHU", "norwich": "NOR", "watford": "WAT",
+};
+function clubCode(club) {
+  const c = CLUB_CODES[String(club || "").toLowerCase()];
+  return c || String(club || "").replace(/[^A-Za-z]/g, "").slice(0, 3).toUpperCase();
+}
+
 function renderPitchCard(p, week) {
-  if (!p) return `<div class="pitch-card empty"><div class="pitch-card-name">—</div></div>`;
+  if (!p) return `<div class="pitch-card empty"><div class="pc-photo">–</div><div class="pc-name">—</div></div>`;
   const nextFixture = getNextFixtureForClub(p.club, week);
   const flags = (p.injured ? "🚩" : "") + (p.international ? "✈️" : "") + (p.customTag ? esc(p.customTag) : "");
   const gwPts = (data.scores[p.id] || {})[week];
+  const rating = nextFixture ? getClubDifficulty(nextFixture.opponent) : null;
+  const fixBg = rating ? DIFFICULTY_COLORS[rating] : "#6B7280";
+  const fixFg = rating === 3 || rating === 2 ? "#1a1a1a" : "#fff";
+  const photo = getPlayerPhotoUrl(p) ? renderPlayerPhotoImg(p, 54) : esc(getInitials(p.name));
   return `
-    <div class="pitch-card" style="cursor:pointer;" data-action="show-player-points-modal" data-player-id="${p.id}">
-      ${flags ? `<div class="pitch-card-flags">${flags}</div>` : ""}
-      ${getPlayerPhotoUrl(p) ? `<div style="display:flex;justify-content:center;margin-bottom:2px;">${renderPlayerPhotoImg(p, 36)}</div>` : ""}
-      <div class="pitch-card-name">${esc(p.name)}</div>
-      ${p.club ? `<div class="pitch-card-club">${esc(p.club)}</div>` : ""}
-      ${nextFixture ? `<div class="pitch-card-fixture">vs ${esc(nextFixture.opponent)} ${nextFixture.isHome ? "(H)" : "(A)"}</div>` : ""}
-      <div style="display:flex;align-items:center;gap:4px;justify-content:center;margin-top:auto;padding-top:6px;">
-        ${nextFixture ? renderDifficultyDot(nextFixture.opponent) : ""}
-        <div class="pitch-card-gwpts" style="margin-top:0;padding-top:2px;">${gwPts !== undefined ? gwPts : "–"}</div>
+    <div class="pitch-card" data-action="show-player-points-modal" data-player-id="${p.id}">
+      <div class="pc-photo">
+        ${flags ? `<span class="pc-flags">${flags}</span>` : ""}
+        ${photo}
+        <span class="pc-pts ${gwPts === undefined ? "none" : ""}">${gwPts !== undefined ? gwPts : "–"}</span>
       </div>
+      <div class="pc-name" title="${esc(p.name)}">${esc(p.name)}</div>
+      <div class="pc-fix" style="background:${fixBg};color:${fixFg};">${nextFixture ? `${esc(clubCode(nextFixture.opponent))} (${nextFixture.isHome ? "H" : "A"})` : "—"}</div>
     </div>
   `;
 }
@@ -2465,7 +2486,8 @@ function renderPitchView(team) {
     </div>
     <div style="padding:0 16px 14px;">
       <div class="pitch-wrap">
-        <div style="position:absolute;top:10px;left:10px;z-index:2;background:rgba(0,0,0,0.35);color:#fff;font-family:'IBM Plex Mono', monospace;font-weight:700;font-size:12px;border-radius:6px;padding:4px 8px;">Wk${pitchViewWeek}: ${weeklyTotal}</div>
+        <span class="pitch-box top"></span><span class="pitch-box six top"></span><span class="pitch-box bottom"></span><span class="pitch-box six bottom"></span>
+        <div style="position:absolute;top:8px;left:8px;z-index:2;background:rgba(255,255,255,0.94);color:var(--pitch);font-family:'IBM Plex Mono', monospace;font-weight:700;font-size:12px;border-radius:999px;padding:3px 10px;box-shadow:0 1px 3px rgba(0,0,0,0.25);">Wk ${pitchViewWeek} · ${weeklyTotal} pts</div>
         ${rows.map((cards) => `<div class="pitch-row">${cards.map((p) => renderPitchCard(p, pitchViewWeek)).join("")}</div>`).join("")}
       </div>
     </div>
