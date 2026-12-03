@@ -243,7 +243,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "182"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "183"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -377,6 +377,7 @@ let playerSeasonStatsModalId = null;
 let playerMinsModalId = null;
 let fixtureModalId = null;
 let leaderboardStatKey = null;
+let leaderboardExpandedTeam = null;
 let playerPhotoModalId = null;
 let compareModalOpen = false;
 let compareAId = null;
@@ -418,6 +419,7 @@ let newPlayerCost = "";
 let newPlayerClub = "";
 let pulseIds = {};
 let scrollPositions = {};
+let keptTops = {};
 let importingFixtures = false;
 let importingSquads = false;
 let squadImportStatus = null;
@@ -795,6 +797,9 @@ function render() {
   appEl.querySelectorAll("[data-scroll-id]").forEach((el) => {
     scrollPositions[el.dataset.scrollId] = el.scrollLeft;
   });
+  // Same for a pop-up's vertical scroll (e.g. expanding a manager in the leaderboard table).
+  keptTops = {};
+  appEl.querySelectorAll("[data-keep-scrolltop]").forEach((el) => { keptTops[el.dataset.keepScrolltop] = el.scrollTop; });
 
   // Remember which text input (if any) was focused, so live-filtering inputs
   // like search don't lose focus/cursor position on every keystroke.
@@ -3814,6 +3819,39 @@ async function sendAdminNotification() {
   render();
 }
 
+// Players behind a manager's number in a leaderboard category: [{player, amount, label}]
+function getManagerStatPlayers(teamId, key, week) {
+  const own = getAllOwnershipEntries(data).filter((o) => o.teamId === teamId);
+  const byPlayer = {};
+  own.forEach((o) => {
+    const p = data.players.find((pp) => pp.id === o.playerId);
+    if (!p) return;
+    const from = Math.max(1, o.fromWeek);
+    const to = o.toWeek === null ? data.totalWeeks : Math.min(data.totalWeeks, o.toWeek);
+    const slot = byPlayer[p.id] || (byPlayer[p.id] = { player: p, y: 0, r: 0, n: 0 });
+    if (key === "highest" || key === "lowest") {
+      if (week >= from && week <= to) slot.n += ((data.scores[p.id] || {})[week]) || 0;
+      return;
+    }
+    for (let w = from; w <= to; w++) {
+      const st = ((data.playerStats || {})[p.id] || {})[w] || {};
+      if (key === "fairplay") { slot.y += st.yellowCards || 0; slot.r += st.redCards || 0; }
+      else if (key === "cleanSheets") { if (p.position === "GK") slot.n += st.cleanSheets || 0; }
+      else slot.n += st[key] || 0;
+    }
+  });
+  let list = Object.values(byPlayer);
+  if (key === "fairplay") {
+    list = list.filter((x) => x.y + x.r > 0).map((x) => ({ player: x.player, amount: x.y + x.r, label: `${x.y ? x.y + " 🟨" : ""}${x.y && x.r ? " " : ""}${x.r ? x.r + " 🟥" : ""}` }));
+  } else if (key === "highest" || key === "lowest") {
+    const inWeek = own.some((o) => week >= Math.max(1, o.fromWeek));
+    list = inWeek ? list.filter((x) => x.n !== 0 || ((data.scores[x.player.id] || {})[week]) !== undefined).map((x) => ({ player: x.player, amount: x.n, label: `${x.n} pts` })) : [];
+  } else {
+    list = list.filter((x) => x.n > 0).map((x) => ({ player: x.player, amount: x.n, label: String(x.n) }));
+  }
+  return list.sort((a, b) => b.amount - a.amount || a.player.name.localeCompare(b.player.name));
+}
+
 // Tap a Manager Leaderboard category: every manager ranked for that stat.
 function renderLeaderboardStatModal() {
   if (!leaderboardStatKey) return "";
@@ -3824,7 +3862,7 @@ function renderLeaderboardStatModal() {
     const meta = buildManagerLeaderboard(groupId).find((l) => l.key === key);
     title = `${meta.emoji} ${meta.label}`;
     sub = "While each player was in that manager's squad.";
-    rows = computeManagerStatTotals(groupId).map((t) => ({ name: t.team.name, value: t.sums[key], main: String(t.sums[key]), note: "" }));
+    rows = computeManagerStatTotals(groupId).map((t) => ({ teamId: t.team.id, name: t.team.name, value: t.sums[key], main: String(t.sums[key]), note: "" }));
     rows.sort((a, b) => b.value - a.value);
   } else if (key === "highest" || key === "lowest") {
     const ex = buildGameweekExtremes(groupId);
@@ -3836,13 +3874,13 @@ function renderLeaderboardStatModal() {
         const cur = best[e.team.id];
         if (!cur || (key === "highest" ? e.pts > cur.pts : e.pts < cur.pts)) best[e.team.id] = e;
       });
-      rows = Object.values(best).map((e) => ({ name: e.team.name, value: e.pts, main: `${e.pts} pts`, note: `Week ${e.week}` }));
+      rows = Object.values(best).map((e) => ({ teamId: e.team.id, week: e.week, name: e.team.name, value: e.pts, main: `${e.pts} pts`, note: `Week ${e.week}` }));
       rows.sort((a, b) => key === "highest" ? b.value - a.value : a.value - b.value);
     }
   } else if (key === "fairplay") {
     title = "🕊️ Fairplay Award";
     sub = "Fewest yellow and red cards combined wins.";
-    rows = computeManagerStatTotals(groupId).map((t) => ({ name: t.team.name, value: t.sums.yellowCards + t.sums.redCards, main: `${t.sums.yellowCards + t.sums.redCards} cards`, note: `${t.sums.yellowCards} 🟨 · ${t.sums.redCards} 🟥` }));
+    rows = computeManagerStatTotals(groupId).map((t) => ({ teamId: t.team.id, name: t.team.name, value: t.sums.yellowCards + t.sums.redCards, main: `${t.sums.yellowCards + t.sums.redCards} cards`, note: `${t.sums.yellowCards} 🟨 · ${t.sums.redCards} 🟥` }));
     rows.sort((a, b) => a.value - b.value);
   }
   // Shared ranks for ties (1, 1, 3 …).
@@ -3852,18 +3890,29 @@ function renderLeaderboardStatModal() {
   const allZero = rows.length && rows.every((r) => r.value === 0) && !["fairplay", "lowest"].includes(key);
   return `
     <div class="modal-backdrop" data-action="close-leaderboard-stat">
-      <div class="modal-box">
+      <div class="modal-box" data-keep-scrolltop="leaderboard-stat">
         <div class="modal-header">
           <span class="modal-title">${title}</span>
           <button class="modal-close-btn" data-action="close-leaderboard-stat">✕</button>
         </div>
         <div class="muted" style="padding:0 16px 8px;margin:0;font-size:12px;">${sub}</div>
-        ${rows.length ? rows.map((r) => `
-          <div style="display:flex;align-items:center;gap:10px;padding:10px 16px;border-top:1px solid var(--line);${r.rank === topRank && !allZero ? "background:rgba(212,165,55,0.12);" : ""}">
+        ${rows.length ? rows.map((r) => {
+          const open = leaderboardExpandedTeam === r.teamId;
+          const players = open ? getManagerStatPlayers(r.teamId, key, r.week) : [];
+          return `
+          <div style="display:flex;align-items:center;gap:10px;padding:10px 16px;border-top:1px solid var(--line);cursor:pointer;${r.rank === topRank && !allZero ? "background:rgba(212,165,55,0.12);" : ""}" data-action="toggle-leaderboard-team" data-team-id="${r.teamId}">
             <span style="width:22px;font-weight:700;color:${r.rank === topRank && !allZero ? "#D4A537" : "var(--muted)"};">${r.rank}</span>
             <span style="flex:1;min-width:0;font-weight:600;">${esc(r.name)}${r.note ? ` <span class="muted" style="margin:0;font-weight:400;font-size:12px;">${esc(r.note)}</span>` : ""}</span>
             <strong style="font-family:'IBM Plex Mono', monospace;white-space:nowrap;">${esc(r.main)}</strong>
-          </div>`).join("") : `<div class="muted" style="padding:14px 16px;margin:0;">None recorded yet.</div>`}
+            <span class="muted" style="margin:0;font-size:11px;">${open ? "▲" : "▼"}</span>
+          </div>
+          ${open ? `<div style="background:#faf6ee;padding:2px 0;">${players.length ? players.map((x) => `
+            <div style="display:flex;align-items:center;gap:10px;padding:7px 16px 7px 48px;cursor:pointer;" data-action="show-player-points-modal" data-player-id="${x.player.id}">
+              ${renderPlayerPhotoImg(x.player, 28)}
+              <span style="flex:1;min-width:0;font-size:14px;">${esc(x.player.name)} <span class="muted" style="margin:0;font-size:11.5px;">${esc(x.player.club || "")}</span></span>
+              <strong style="font-family:'IBM Plex Mono', monospace;font-size:13px;white-space:nowrap;">${esc(x.label)}</strong>
+            </div>`).join("") : `<div class="muted" style="padding:8px 16px 8px 48px;margin:0;font-size:13px;">No players recorded.</div>`}</div>` : ""}`;
+        }).join("") : `<div class="muted" style="padding:14px 16px;margin:0;">None recorded yet.</div>`}
       </div>
     </div>
   `;
@@ -4025,6 +4074,10 @@ function renderPrizesAdmin() {
 function bindEvents() {
   appEl.querySelectorAll("[data-action]").forEach((el) => {
     el.addEventListener("click", handleAction);
+  });
+  appEl.querySelectorAll("[data-keep-scrolltop]").forEach((el) => {
+    const top = keptTops[el.dataset.keepScrolltop];
+    if (top) el.scrollTop = top;
   });
   appEl.querySelectorAll("[data-scroll-id]").forEach((el) => {
     const id = el.dataset.scrollId;
@@ -4192,7 +4245,8 @@ function handleAction(e) {
     playerWeekDetail = null;
     render();
   }
-  else if (action === "show-leaderboard-stat") { leaderboardStatKey = el.dataset.stat; render(); }
+  else if (action === "show-leaderboard-stat") { leaderboardStatKey = el.dataset.stat; leaderboardExpandedTeam = null; render(); }
+  else if (action === "toggle-leaderboard-team") { leaderboardExpandedTeam = leaderboardExpandedTeam === el.dataset.teamId ? null : el.dataset.teamId; render(); }
   else if (action === "close-leaderboard-stat") {
     if (el.classList.contains("modal-backdrop") && e.target !== el) return;
     leaderboardStatKey = null;
