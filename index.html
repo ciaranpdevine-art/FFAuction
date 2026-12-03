@@ -61,6 +61,15 @@
   .admin-badge { background: rgba(212,165,55,0.18); color: var(--gold); padding: 6px 12px; border-radius: 20px; font-size: 12px; font-weight: 700; }
   .main { max-width: 640px; margin: 0 auto; padding: 20px 16px 40px; }
   .week-bar { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 12px; margin-bottom: 8px; }
+  .week-nav { display: flex; gap: 8px; align-items: stretch; margin-bottom: 14px; }
+  .wn-arrow { flex: 0 0 46px; background: #fff; color: var(--pitch); border: 1.5px solid var(--line); border-radius: 12px; font-size: 24px; font-weight: 700; line-height: 1; padding: 0; cursor: pointer; font-family: inherit; }
+  .wn-arrow:disabled { opacity: 0.3; cursor: default; }
+  .wn-center { flex: 1; background: #fff; color: var(--ink); border: 1.5px solid var(--line); border-radius: 12px; font-size: 16px; font-weight: 700; padding: 10px 8px; cursor: pointer; font-family: inherit; }
+  .wn-season { flex: 0 0 auto; background: #fff; color: var(--muted); border: 1.5px solid var(--line); border-radius: 12px; font-size: 13px; font-weight: 700; padding: 0 14px; cursor: pointer; font-family: inherit; }
+  .wn-season.active, .wn-center.active { background: var(--pitch); border-color: var(--pitch); color: #fff; }
+  .wp-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; padding: 4px 16px 16px; }
+  .wp-btn { background: #fff; border: 1.5px solid var(--line); border-radius: 10px; padding: 11px 0; font-size: 15px; font-weight: 700; color: var(--ink); cursor: pointer; font-family: inherit; }
+  .wp-btn.active { background: var(--pitch); border-color: var(--pitch); color: #fff; }
   .week-chip { background: transparent; color: var(--muted); border: 1px solid var(--line); border-radius: 20px; padding: 6px 14px; font-size: 13px; font-weight: 600; white-space: nowrap; }
   .week-chip.active { background: var(--pitch); color: var(--chalk); border-color: var(--pitch); }
   .report-tabs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-bottom: 16px; }
@@ -248,7 +257,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "185"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "186"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -385,6 +394,8 @@ let leaderboardStatKey = null;
 let leaderboardExpandedTeam = null;
 let bestBuysView = "buys"; // buys | window | duds | sold
 let bestBuysWindowId = null;
+let weekPicker = null; // {id, current, weeks, action, season}
+const weekNavConfigs = {};
 let playerPhotoModalId = null;
 let compareModalOpen = false;
 let compareAId = null;
@@ -862,6 +873,7 @@ function render() {
     </main>
     ${renderFooter()}
     ${renderFixtureModal()}
+    ${renderWeekPickerModal()}
     ${renderLeaderboardStatModal()}
     ${renderPlayerPointsModal()}
     ${renderPlayerWeekDetailModal()}
@@ -2541,9 +2553,7 @@ function renderPitchView(team) {
   const weeklyTotal = rosterForPitch.reduce((sum, p) => sum + ((data.scores[p.id] || {})[pitchViewWeek] || 0), 0);
   return `
     <div style="padding:14px 16px 0;">
-      <div class="week-bar" data-scroll-id="pitch-weekbar">
-        ${weekOptions.map((w) => `<button class="week-chip ${pitchViewWeek === w ? "active" : ""}" data-action="select-pitch-week" data-week="${w}">Wk ${w}</button>`).join("")}
-      </div>
+      ${renderWeekNav({ id: "pitch", current: pitchViewWeek, weeks: weekOptions, action: "select-pitch-week", season: false })}
       <p style="font-style:italic;margin:0 0 10px;color:var(--muted);font-size:12.5px;">${yetToPlay} of your ${rosterForPitch.length} players yet to play in Week ${pitchViewWeek}</p>
     </div>
     <div style="padding:0 16px 14px;">
@@ -2678,11 +2688,7 @@ function renderFixtures() {
   }
   const fixtures = data.fixtures || [];
   const weekOptions = Array.from({ length: FIXTURE_WEEKS }, (_, i) => i + 1);
-  const weekBar = `
-    <div class="week-bar" data-scroll-id="fixtures-weekbar">
-      ${weekOptions.map((w) => `<button class="week-chip ${selectedFixtureWeek === w ? "active" : ""}" data-action="select-fixture-week" data-week="${w}">Wk ${w}</button>`).join("")}
-    </div>
-  `;
+  const weekBar = renderWeekNav({ id: "fixtures", current: selectedFixtureWeek, weeks: weekOptions, action: "select-fixture-week", season: false });
 
   const thisWeek = fixtures.filter((f) => f.week === selectedFixtureWeek)
     .slice()
@@ -2887,13 +2893,42 @@ function renderHeader() {
   `;
 }
 
-function renderWeekBar(weekOptions) {
+// Compact week navigator: ‹ Week 13 › (tap the middle for a grid of every week).
+// current === null means "Season" (only when `season` is true).
+function renderWeekNav({ id, current, weeks, action, season }) {
+  weekNavConfigs[id] = { id, current, weeks, action, season };
+  const idx = current === null ? weeks.length : weeks.indexOf(current);
+  const prev = current === null ? weeks[weeks.length - 1] : weeks[idx - 1];
+  const next = current === null ? undefined : weeks[idx + 1];
   return `
-    <div class="week-bar" data-scroll-id="league-table-weekbar">
-      <button class="week-chip ${selectedWeek === null ? "active" : ""}" data-action="select-week" data-week="">Season</button>
-      ${weekOptions.map((w) => `<button class="week-chip ${selectedWeek === w ? "active" : ""}" data-action="select-week" data-week="${w}">Wk ${w}</button>`).join("")}
-    </div>
-  `;
+    <div class="week-nav">
+      <button class="wn-arrow" data-action="${action}" data-week="${prev === undefined ? "" : prev}" ${prev === undefined ? "disabled" : ""} aria-label="Previous week">‹</button>
+      <button class="wn-center ${current === null ? "active" : ""}" data-action="open-week-picker" data-picker="${id}">${current === null ? "Season" : "Week " + current} ▾</button>
+      <button class="wn-arrow" data-action="${action}" data-week="${next === undefined ? "" : next}" ${next === undefined ? "disabled" : ""} aria-label="Next week">›</button>
+      ${season ? `<button class="wn-season ${current === null ? "active" : ""}" data-action="${action}" data-week="">Season</button>` : ""}
+    </div>`;
+}
+
+function renderWeekPickerModal() {
+  if (!weekPicker) return "";
+  const { current, weeks, action, season } = weekPicker;
+  return `
+    <div class="modal-backdrop" data-action="close-week-picker">
+      <div class="modal-box">
+        <div class="modal-header">
+          <span class="modal-title">Pick a week</span>
+          <button class="modal-close-btn" data-action="close-week-picker">✕</button>
+        </div>
+        ${season ? `<div style="padding:0 16px 10px;"><button class="wp-btn ${current === null ? "active" : ""}" style="width:100%;" data-action="${action}" data-week="">Season</button></div>` : ""}
+        <div class="wp-grid">
+          ${weeks.map((w) => `<button class="wp-btn ${current === w ? "active" : ""}" data-action="${action}" data-week="${w}">${w}</button>`).join("")}
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderWeekBar(weekOptions) {
+  return renderWeekNav({ id: "league", current: selectedWeek, weeks: weekOptions, action: "select-week", season: true });
 }
 
 function getTopScorer(week) {
@@ -4255,6 +4290,10 @@ function bindEvents() {
 function handleAction(e) {
   const el = e.currentTarget;
   const action = el.dataset.action;
+  // Picking a week from the grid closes it.
+  if (weekPicker && /^select-(week|pitch-week|fixture-week)$/.test(action)) weekPicker = null;
+  // Ignore arrow taps that have nothing to go to.
+  if (el.disabled) return;
 
   if (action === "view-public") { view = "public"; render(); }
   else if (action === "choose-group") {
@@ -4336,6 +4375,11 @@ function handleAction(e) {
   else if (action === "select-team-view") { selectedTeamId = el.dataset.teamId; render(); }
   else if (action === "set-team-view-mode") { teamViewDisplayMode = el.dataset.mode; render(); }
   else if (action === "select-position-week") { const w = Number(el.dataset.week); positionChartWeek = positionChartWeek === w ? null : w; render(); }
+  else if (action === "open-week-picker") { weekPicker = weekNavConfigs[el.dataset.picker] || null; render(); }
+  else if (action === "close-week-picker") {
+    if (el.classList.contains("modal-backdrop") && e.target !== el) return;
+    weekPicker = null; render();
+  }
   else if (action === "select-pitch-week") { pitchViewWeek = Number(el.dataset.week); render(); }
   else if (action === "select-transfers-team") { selectedTransfersViewTeamId = el.dataset.teamId; render(); }
   else if (action === "set-player-filter") { playerListFilter = el.dataset.filter; render(); }
