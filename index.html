@@ -256,7 +256,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "193"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "194"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -1507,6 +1507,28 @@ function renderShortAppearances(groupId) {
           </div>`).join("")}
       </div>
     </div>`;
+  const ga = computeManagerStatTotals(groupId).map((t) => ({ team: t.team, g: t.sums.goals || 0, a: t.sums.assists || 0 })).sort((x, y) => (y.g + y.a) - (x.g + x.a));
+  const gaMax = Math.max(1, ...ga.map((x) => Math.max(x.g, x.a)));
+  const gaHtml = `
+    <div style="margin-bottom:18px;">
+      <div class="group-label">⚽ Goals and assists</div>
+      <div class="muted" style="margin:2px 2px 10px;font-size:12.5px;">Scored while each manager owned the player. Ranked by goals plus assists.</div>
+      <div style="display:flex;gap:12px;margin:0 2px 10px;font-size:12px;">
+        <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#1D9E75;margin-right:5px;"></span>Goals</span>
+        <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#7F77DD;margin-right:5px;"></span>Assists</span>
+      </div>
+      <div class="list-card" style="padding:4px 16px;">
+        ${ga.map((x) => `
+          <div style="padding:10px 0;border-bottom:1px solid var(--line);">
+            <div style="display:flex;justify-content:space-between;font-size:14px;margin-bottom:6px;"><span style="font-weight:600;">${esc(x.team.name)}</span><span class="muted" style="margin:0;font-size:12.5px;">${x.g + x.a} total</span></div>
+            ${[["g", x.g, "#1D9E75"], ["a", x.a, "#7F77DD"]].map(([k, n, c]) => `
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
+              <div style="flex:1;height:14px;background:#eee;border-radius:4px;overflow:hidden;"><div style="width:${(n / gaMax) * 100}%;height:100%;background:${c};"></div></div>
+              <strong style="width:26px;text-align:right;font-size:13px;">${n}</strong>
+            </div>`).join("")}
+          </div>`).join("")}
+      </div>
+    </div>`;
   const nmSorted = rows.slice().sort((a, b) => b.lost - a.lost || b.items.length - a.items.length);
   const dnpSorted = rows.slice().sort((a, b) => b.dnpTotal - a.dnpTotal);
   const dcSorted = rows.slice().sort((a, b) => b.defcon.length - a.defcon.length);
@@ -1522,6 +1544,7 @@ function renderShortAppearances(groupId) {
   return `
     ${overviewHtml}
     ${minsHtml}
+    ${gaHtml}
     ${table("nm", "⏱ Subbed off just short of 60", "Players taken off between 55 and 59 minutes score 1 point instead of 2. Counts only weeks the manager owned the player. Tap a manager for the detail.", nmSorted, (r) => r.items.length, null, (r) => playerLines(r.items, true))}
     ${table("dnp", "🪑 Didn't play (0 minutes)", "Games where the player's team had played but he got 0 minutes, out of every game your 11 could have played so far (11 per completed week, so the total grows each week). A missing squad player (fewer than 11) counts as an empty slot for every completed week. Counts only weeks the manager owned the player.", dnpSorted, (r) => `${r.dnpTotal} <span class="muted" style="margin:0;font-weight:500;">of ${r.possible}</span>`, null, (r) => playerLines(r.dnp, false) + emptyLine(r))}
     ${table("dc", "🛡️ One action short of DEFCON", "Defenders on 9 (need 10) and midfielders/forwards on 11 (need 12) missed the +2 bonus by a single action. Approximate: the source's DEFCON figure is partly estimated. Counts only weeks the manager owned the player.", dcSorted, (r) => r.defcon.length, null, (r) => valLines(r.defcon, (i) => `GW${i.week}: ${i.val}/${i.need}`))}
