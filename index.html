@@ -256,7 +256,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "194"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "195"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -1507,12 +1507,29 @@ function renderShortAppearances(groupId) {
           </div>`).join("")}
       </div>
     </div>`;
-  const ga = computeManagerStatTotals(groupId).map((t) => ({ team: t.team, g: t.sums.goals || 0, a: t.sums.assists || 0 })).sort((x, y) => (y.g + y.a) - (x.g + x.a));
-  const gaMax = Math.max(1, ...ga.map((x) => Math.max(x.g, x.a)));
+  // Goals and assists, in counts and in points (a goal is worth more for a defender than a forward).
+  const gaMap = {};
+  groupTeams(data, groupId).forEach((t) => { gaMap[t.id] = { team: t, g: 0, a: 0, gp: 0, ap: 0 }; });
+  getAllOwnershipEntries(data).forEach((o) => {
+    const x = gaMap[o.teamId];
+    const p = data.players.find((pp) => pp.id === o.playerId);
+    if (!x || !p) return;
+    const from = Math.max(1, o.fromWeek);
+    const to = o.toWeek === null ? data.totalWeeks : Math.min(data.totalWeeks, o.toWeek);
+    for (let w = from; w <= to; w++) {
+      const st = ((data.playerStats || {})[p.id] || {})[w] || {};
+      const g = Number(st.goals) || 0, a = Number(st.assists) || 0;
+      x.g += g; x.a += a;
+      x.gp += calculateStatPoints(p.position, "goals", g) || 0;
+      x.ap += calculateStatPoints(p.position, "assists", a) || 0;
+    }
+  });
+  const ga = Object.values(gaMap).sort((x, y) => (y.gp + y.ap) - (x.gp + x.ap));
+  const gaMax = Math.max(1, ...ga.map((x) => x.gp + x.ap));
   const gaHtml = `
     <div style="margin-bottom:18px;">
-      <div class="group-label">⚽ Goals and assists</div>
-      <div class="muted" style="margin:2px 2px 10px;font-size:12.5px;">Scored while each manager owned the player. Ranked by goals plus assists.</div>
+      <div class="group-label">⚽ Points from goals and assists</div>
+      <div class="muted" style="margin:2px 2px 10px;font-size:12.5px;">Points each manager earned from goals and assists while owning the player. A goal is worth 10 for a goalkeeper, 6 for a defender, 5 for a midfielder and 4 for a forward; an assist is worth 3.</div>
       <div style="display:flex;gap:12px;margin:0 2px 10px;font-size:12px;">
         <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#1D9E75;margin-right:5px;"></span>Goals</span>
         <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#7F77DD;margin-right:5px;"></span>Assists</span>
@@ -1520,12 +1537,12 @@ function renderShortAppearances(groupId) {
       <div class="list-card" style="padding:4px 16px;">
         ${ga.map((x) => `
           <div style="padding:10px 0;border-bottom:1px solid var(--line);">
-            <div style="display:flex;justify-content:space-between;font-size:14px;margin-bottom:6px;"><span style="font-weight:600;">${esc(x.team.name)}</span><span class="muted" style="margin:0;font-size:12.5px;">${x.g + x.a} total</span></div>
-            ${[["g", x.g, "#1D9E75"], ["a", x.a, "#7F77DD"]].map(([k, n, c]) => `
-            <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
-              <div style="flex:1;height:14px;background:#eee;border-radius:4px;overflow:hidden;"><div style="width:${(n / gaMax) * 100}%;height:100%;background:${c};"></div></div>
-              <strong style="width:26px;text-align:right;font-size:13px;">${n}</strong>
-            </div>`).join("")}
+            <div style="display:flex;justify-content:space-between;font-size:14px;margin-bottom:5px;"><span style="font-weight:600;">${esc(x.team.name)}</span><span class="muted" style="margin:0;font-size:12.5px;">${x.gp + x.ap} pts</span></div>
+            <div style="display:flex;height:16px;border-radius:4px;overflow:hidden;background:#eee;width:100%;">
+              <div style="width:${(x.gp / gaMax) * 100}%;background:#1D9E75;"></div>
+              <div style="width:${(x.ap / gaMax) * 100}%;background:#7F77DD;"></div>
+            </div>
+            <div class="muted" style="margin:5px 0 0;font-size:12px;display:flex;gap:14px;"><span>${x.g} goals · ${x.gp} pts</span><span>${x.a} assists · ${x.ap} pts</span></div>
           </div>`).join("")}
       </div>
     </div>`;
