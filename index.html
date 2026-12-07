@@ -256,7 +256,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "192"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "193"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -1370,7 +1370,7 @@ function buildTransferImpact(groupId) {
 let minsExpandedTeam = null;
 function buildShortAppearances(groupId) {
   const teams = groupTeams(data, groupId);
-  const rows = teams.map((team) => ({ team, items: [], dnp: [], empty: [], defcon: [], bonus: [], bonusTotal: 0, full: 0, cameo: [] }));
+  const rows = teams.map((team) => ({ team, items: [], dnp: [], empty: [], defcon: [], bonus: [], bonusTotal: 0, full: 0, cameo: [], minsPlayed: 0 }));
   const byTeam = {};
   rows.forEach((r) => { byTeam[r.team.id] = r; });
   getAllOwnershipEntries(data).forEach((o) => {
@@ -1388,6 +1388,7 @@ function buildShortAppearances(groupId) {
       const need = p.position === "DEF" ? 10 : (p.position === "MID" || p.position === "FWD") ? 12 : null;
       if (need && typeof st.defcon === "number" && st.defcon === need - 1) r.defcon.push({ player: p, week: w, val: st.defcon, need });
       if (typeof mins !== "number") continue;
+      r.minsPlayed += mins;
       if (mins >= 60) r.full++;
       else if (mins >= 1 && mins <= 54) r.cameo.push({ player: p, week: w, mins });
       if (mins >= 55 && mins <= 59) r.items.push({ player: p, week: w, mins });
@@ -1414,6 +1415,7 @@ function buildShortAppearances(groupId) {
     r.cameo.sort((a, b) => b.week - a.week);
     r.dnpTotal = r.dnp.length + r.empty.length;
     r.possible = doneWeeks * SQUAD_SIZE;
+    r.possibleMins = r.possible * 90;
     r.defcon.sort((a, b) => b.week - a.week);
     r.bonus.sort((a, b) => b.week - a.week);
     r.lost = r.items.reduce((sum, i) => sum + (calculateStatPoints(i.player.position, "minutes", 60) - calculateStatPoints(i.player.position, "minutes", i.mins)), 0);
@@ -1483,6 +1485,28 @@ function renderShortAppearances(groupId) {
         }).join("")}
       </div>
     </div>`;
+  const minsRows = rows.map((r) => {
+    const played = Math.min(r.minsPlayed, r.possibleMins);
+    return { r, played, missed: Math.max(0, r.possibleMins - r.minsPlayed), pct: r.possibleMins ? Math.round((played / r.possibleMins) * 100) : 0 };
+  }).sort((a, b) => b.pct - a.pct);
+  const fmtN = (n) => n.toLocaleString("en-GB");
+  const minsHtml = `
+    <div style="margin-bottom:18px;">
+      <div class="group-label">⏲ Minutes played vs possible</div>
+      <div class="muted" style="margin:2px 2px 10px;font-size:12.5px;">Possible is 90 minutes for each of your 11 players in every completed week, so it grows each week. Double gameweeks can push a player past 90, so a few managers may read slightly high. Counts only weeks the manager owned the player.</div>
+      <div style="display:flex;gap:12px;margin:0 2px 10px;font-size:12px;">
+        <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#1D9E75;margin-right:5px;"></span>Played</span>
+        <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#B4B2A9;margin-right:5px;"></span>Missed</span>
+      </div>
+      <div class="list-card" style="padding:4px 16px;">
+        ${minsRows.map(({ r, played, missed, pct }) => `
+          <div style="padding:10px 0;border-bottom:1px solid var(--line);">
+            <div style="display:flex;justify-content:space-between;font-size:14px;margin-bottom:5px;"><span style="font-weight:600;">${esc(r.team.name)}</span><span class="muted" style="margin:0;font-size:12.5px;">${pct}% of possible</span></div>
+            <div style="display:flex;height:16px;border-radius:4px;overflow:hidden;background:#eee;"><div style="width:${pct}%;background:#1D9E75;"></div><div style="flex:1;background:#B4B2A9;"></div></div>
+            <div class="muted" style="margin:5px 0 0;font-size:12px;display:flex;gap:14px;"><span>${fmtN(played)} played</span><span>${fmtN(missed)} missed</span><span>of ${fmtN(r.possibleMins)}</span></div>
+          </div>`).join("")}
+      </div>
+    </div>`;
   const nmSorted = rows.slice().sort((a, b) => b.lost - a.lost || b.items.length - a.items.length);
   const dnpSorted = rows.slice().sort((a, b) => b.dnpTotal - a.dnpTotal);
   const dcSorted = rows.slice().sort((a, b) => b.defcon.length - a.defcon.length);
@@ -1497,6 +1521,7 @@ function renderShortAppearances(groupId) {
       <div class="muted" style="margin:1px 0 0;font-size:12px;">${r.empty.map((w) => "GW" + w).join(" · ")}</div></div>` : "";
   return `
     ${overviewHtml}
+    ${minsHtml}
     ${table("nm", "⏱ Subbed off just short of 60", "Players taken off between 55 and 59 minutes score 1 point instead of 2. Counts only weeks the manager owned the player. Tap a manager for the detail.", nmSorted, (r) => r.items.length, null, (r) => playerLines(r.items, true))}
     ${table("dnp", "🪑 Didn't play (0 minutes)", "Games where the player's team had played but he got 0 minutes, out of every game your 11 could have played so far (11 per completed week, so the total grows each week). A missing squad player (fewer than 11) counts as an empty slot for every completed week. Counts only weeks the manager owned the player.", dnpSorted, (r) => `${r.dnpTotal} <span class="muted" style="margin:0;font-weight:500;">of ${r.possible}</span>`, null, (r) => playerLines(r.dnp, false) + emptyLine(r))}
     ${table("dc", "🛡️ One action short of DEFCON", "Defenders on 9 (need 10) and midfielders/forwards on 11 (need 12) missed the +2 bonus by a single action. Approximate: the source's DEFCON figure is partly estimated. Counts only weeks the manager owned the player.", dcSorted, (r) => r.defcon.length, null, (r) => valLines(r.defcon, (i) => `GW${i.week}: ${i.val}/${i.need}`))}
