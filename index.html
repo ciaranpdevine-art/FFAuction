@@ -256,7 +256,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "190"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "191"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -1370,7 +1370,7 @@ function buildTransferImpact(groupId) {
 let minsExpandedTeam = null;
 function buildShortAppearances(groupId) {
   const teams = groupTeams(data, groupId);
-  const rows = teams.map((team) => ({ team, items: [], dnp: [], empty: [] }));
+  const rows = teams.map((team) => ({ team, items: [], dnp: [], empty: [], defcon: [], bonus: [], bonusTotal: 0 }));
   const byTeam = {};
   rows.forEach((r) => { byTeam[r.team.id] = r; });
   getAllOwnershipEntries(data).forEach((o) => {
@@ -1381,6 +1381,12 @@ function buildShortAppearances(groupId) {
     const to = o.toWeek === null ? data.totalWeeks : Math.min(data.totalWeeks, o.toWeek);
     for (let w = from; w <= to; w++) {
       const mins = (((data.playerStats || {})[p.id] || {})[w] || {}).minutes;
+      const st = ((data.playerStats || {})[p.id] || {})[w] || {};
+      const bp = Number(st.bonusPoints) || 0;
+      if (bp > 0) { r.bonus.push({ player: p, week: w, val: bp }); r.bonusTotal += bp; }
+      // one action short of the DEFCON bonus (approximate: the source's DEFCON figure is partly estimated)
+      const need = p.position === "DEF" ? 10 : (p.position === "MID" || p.position === "FWD") ? 12 : null;
+      if (need && typeof st.defcon === "number" && st.defcon === need - 1) r.defcon.push({ player: p, week: w, val: st.defcon, need });
       if (typeof mins !== "number") continue;
       if (mins >= 55 && mins <= 59) r.items.push({ player: p, week: w, mins });
       else if (mins === 0) r.dnp.push({ player: p, week: w, mins });
@@ -1389,10 +1395,12 @@ function buildShortAppearances(groupId) {
   // Empty squad slots: a manager with fewer than SQUAD_SIZE players fields nobody in that slot,
   // which is the same as a player on 0 minutes. Only completed weeks are counted.
   const entriesAll = getAllOwnershipEntries(data);
+  let doneWeeks = 0;
   for (let w = 1; w <= data.totalWeeks; w++) {
     if (!data.players.some((p) => (data.scores[p.id] || {})[w] !== undefined)) continue;
     const wkFixtures = (data.fixtures || []).filter((f) => Number(f.week) === w);
     if (wkFixtures.length && !wkFixtures.every((f) => f.homeScore !== undefined && f.homeScore !== null && f.homeScore !== "")) continue;
+    doneWeeks++;
     rows.forEach((r) => {
       const count = entriesAll.filter((o) => o.teamId === r.team.id && o.fromWeek <= w && (o.toWeek === null || w <= o.toWeek)).length;
       for (let k = count; k < SQUAD_SIZE; k++) r.empty.push(w);
@@ -1402,6 +1410,9 @@ function buildShortAppearances(groupId) {
     r.items.sort((a, b) => b.week - a.week || b.mins - a.mins);
     r.dnp.sort((a, b) => b.week - a.week);
     r.dnpTotal = r.dnp.length + r.empty.length;
+    r.possible = doneWeeks * SQUAD_SIZE;
+    r.defcon.sort((a, b) => b.week - a.week);
+    r.bonus.sort((a, b) => b.week - a.week);
     r.lost = r.items.reduce((sum, i) => sum + (calculateStatPoints(i.player.position, "minutes", 60) - calculateStatPoints(i.player.position, "minutes", i.mins)), 0);
   });
   return rows;
@@ -1426,7 +1437,7 @@ function renderShortAppearances(groupId) {
       <div class="list-card">
         <div class="manage-row" style="padding:8px 16px;gap:8px;">
           <span style="flex:1;" class="stat-label">Manager</span>
-          <span style="width:70px;text-align:right;" class="stat-label">${kind === "nm" ? "Games" : "Games"}</span>
+          <span style="width:84px;text-align:right;" class="stat-label">${kind === "bonus" ? "Bonus pts" : kind === "dnp" ? "DNP / possible" : "Games"}</span>
           ${kind === "nm" ? `<span style="width:52px;text-align:right;" class="stat-label">Pts lost</span>` : ""}
         </div>
         ${sorted.map((r) => {
@@ -1435,7 +1446,7 @@ function renderShortAppearances(groupId) {
           return `
           <div class="manage-row" style="padding:10px 16px;gap:8px;cursor:pointer;" data-action="toggle-mins-team" data-key="${key}">
             <span style="flex:1;font-weight:600;">${esc(r.team.name)} <span class="muted" style="margin:0;">${open ? "▾" : "▸"}</span></span>
-            <strong style="width:70px;text-align:right;">${valueOf(r)}</strong>
+            <strong style="width:84px;text-align:right;">${valueOf(r)}</strong>
             ${kind === "nm" ? `<span style="width:52px;text-align:right;color:${r.lost ? "#b3261e" : "inherit"};font-weight:700;">-${r.lost}</span>` : ""}
           </div>
           ${open ? `<div style="padding:2px 16px 10px;background:rgba(0,0,0,.02);">${detail(r) || `<div class="muted" style="font-size:13px;padding:6px 0;">None 🎉</div>`}</div>` : ""}`;
@@ -1444,12 +1455,21 @@ function renderShortAppearances(groupId) {
     </div>`;
   const nmSorted = rows.slice().sort((a, b) => b.lost - a.lost || b.items.length - a.items.length);
   const dnpSorted = rows.slice().sort((a, b) => b.dnpTotal - a.dnpTotal);
+  const dcSorted = rows.slice().sort((a, b) => b.defcon.length - a.defcon.length);
+  const bonusSorted = rows.slice().sort((a, b) => b.bonusTotal - a.bonusTotal);
+  const valLines = (items, fmt) => groupList(items).map((g) => `
+    <div style="padding:5px 0;font-size:13px;cursor:pointer;" data-action="show-player-points-modal" data-player-id="${g.p.id}">
+      <strong>${esc(g.p.name)}</strong> <span class="muted" style="margin:0;font-size:11.5px;">${esc(g.p.club || "")} · ${g.list.length}×</span>
+      <div class="muted" style="margin:1px 0 0;font-size:12px;">${g.list.map(fmt).join(" · ")}</div>
+    </div>`).join("");
   const emptyLine = (r) => r.empty.length ? `
     <div style="padding:5px 0;font-size:13px;"><strong>Empty squad slot</strong> <span class="muted" style="margin:0;font-size:11.5px;">${r.empty.length}×</span>
       <div class="muted" style="margin:1px 0 0;font-size:12px;">${r.empty.map((w) => "GW" + w).join(" · ")}</div></div>` : "";
   return `
     ${table("nm", "⏱ Subbed off just short of 60", "Players taken off between 55 and 59 minutes score 1 point instead of 2. Counts only weeks the manager owned the player. Tap a manager for the detail.", nmSorted, (r) => r.items.length, null, (r) => playerLines(r.items, true))}
-    ${table("dnp", "🪑 Didn't play (0 minutes)", "Games where the player's team had played but he got 0 minutes. A missing squad player (fewer than 11) counts as an empty slot for every completed week. Counts only weeks the manager owned the player.", dnpSorted, (r) => r.dnpTotal, null, (r) => playerLines(r.dnp, false) + emptyLine(r))}`;
+    ${table("dnp", "🪑 Didn't play (0 minutes)", "Games where the player's team had played but he got 0 minutes, out of every game your 11 could have played so far (11 per completed week, so the total grows each week). A missing squad player (fewer than 11) counts as an empty slot for every completed week. Counts only weeks the manager owned the player.", dnpSorted, (r) => `${r.dnpTotal} <span class="muted" style="margin:0;font-weight:500;">of ${r.possible}</span>`, null, (r) => playerLines(r.dnp, false) + emptyLine(r))}
+    ${table("dc", "🛡️ One action short of DEFCON", "Defenders on 9 (need 10) and midfielders/forwards on 11 (need 12) missed the +2 bonus by a single action. Approximate: the source's DEFCON figure is partly estimated. Counts only weeks the manager owned the player.", dcSorted, (r) => r.defcon.length, null, (r) => valLines(r.defcon, (i) => `GW${i.week}: ${i.val}/${i.need}`))}
+    ${table("bonus", "⭐ Bonus points", "Bonus points earned while each manager owned the player.", bonusSorted, (r) => r.bonusTotal, null, (r) => valLines(r.bonus, (i) => `GW${i.week}: +${i.val}`))}`;
 }
 
 function renderTransferImpact(groupId) {
