@@ -256,7 +256,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "187"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "188"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -1365,9 +1365,8 @@ function buildTransferImpact(groupId) {
   return { rows, lastWeek };
 }
 
-// Short appearances: 1–59 minutes earns 1 point instead of 2, so each one costs the owner a point.
-// Counts only gameweeks the manager actually owned the player. The data can't tell "subbed off"
-// from "came on late", so each entry shows the minutes played.
+// Near misses: 55–59 minutes earns 1 point instead of 2, so each one costs the owner a point.
+// Counts only gameweeks the manager actually owned the player.
 let minsExpandedTeam = null;
 function buildShortAppearances(groupId) {
   const teams = groupTeams(data, groupId);
@@ -1382,7 +1381,7 @@ function buildShortAppearances(groupId) {
     const to = o.toWeek === null ? data.totalWeeks : Math.min(data.totalWeeks, o.toWeek);
     for (let w = from; w <= to; w++) {
       const mins = (((data.playerStats || {})[p.id] || {})[w] || {}).minutes;
-      if (typeof mins === "number" && mins >= 1 && mins <= 59) r.items.push({ player: p, week: w, mins });
+      if (typeof mins === "number" && mins >= 55 && mins <= 59) r.items.push({ player: p, week: w, mins });
     }
   });
   rows.forEach((r) => {
@@ -1395,12 +1394,12 @@ function buildShortAppearances(groupId) {
 
 function renderShortAppearances(groupId) {
   const rows = buildShortAppearances(groupId);
-  if (!rows.some((r) => r.items.length)) return `<div class="muted" style="padding:4px 2px;">No short appearances recorded yet.</div>`;
+  if (!rows.some((r) => r.items.length)) return `<div class="muted" style="padding:4px 2px;">No 55–59 minute appearances recorded yet.</div>`;
   const total = rows.reduce((a, r) => a + r.lost, 0);
   return `
     <div style="margin-bottom:14px;">
-      <div class="group-label">⏱ Missed the 60-minute point</div>
-      <div class="muted" style="margin:2px 2px 10px;font-size:12.5px;">Appearances of 1–59 minutes score 1 point instead of 2. Counts only weeks the manager owned the player. Includes late subs coming on as well as players taken off early. Tap a manager for the detail.</div>
+      <div class="group-label">⏱ Subbed off just short of 60</div>
+      <div class="muted" style="margin:2px 2px 10px;font-size:12.5px;">Players taken off between 55 and 59 minutes score 1 point instead of 2. Counts only weeks the manager owned the player. Tap a manager for the detail.</div>
       <div class="list-card">
         ${rows.map((r) => {
           const open = minsExpandedTeam === r.team.id;
@@ -4060,7 +4059,7 @@ function renderReportTabs() {
     ["bestbuys", "💰", "Buys & Duds"],
     ["totw", "⭐", "Team of the Week"],
     ["impact", "🔀", "Transfer Impact"],
-    ["mins", "⏱", "Short Mins"],
+    ["mins", "⏱", "Near Misses"],
   ];
   return `<div class="report-tabs">${tabs.map(([key, ico, label]) => `
     <button class="rt-btn ${reportSubTab === key ? "active" : ""}" data-action="set-report-subtab" data-subtab="${key}"><span class="rt-ico">${ico}</span><span>${label}</span></button>`).join("")}</div>`;
