@@ -74,7 +74,6 @@
   .week-chip.active { background: var(--pitch); color: var(--chalk); border-color: var(--pitch); }
   .report-tabs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-bottom: 16px; }
   .rt-btn { grid-column: span 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 11px 6px; background: #fff; color: var(--ink); border: 1.5px solid var(--line); border-radius: 12px; font-family: inherit; font-size: 13px; font-weight: 700; line-height: 1.2; text-align: center; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-  .rt-btn:nth-child(n+4) { grid-column: span 3; flex-direction: row; gap: 8px; }
   .rt-btn .rt-ico { font-size: 20px; line-height: 1; }
   .rt-btn.active { background: var(--pitch); border-color: var(--pitch); color: #fff; box-shadow: 0 2px 6px rgba(0,0,0,0.18); }
   .mode-toggle { display: flex; gap: 6px; overflow-x: auto; background: #F0EAD9; border-radius: 12px; padding: 4px; margin-bottom: 16px; }
@@ -257,7 +256,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "186"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "187"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -418,7 +417,7 @@ let adminPasswordChangeStatus = null;
 let reportWeek = null;
 let positionChartWeek = null; // week selected in a team's "Weekly Pos" chart (null = none)
 let reportManagerFilter = "";
-let reportSubTab = "weekly"; // weekly | leaderboard | bestbuys | totw | impact
+let reportSubTab = "weekly"; // weekly | leaderboard | bestbuys | totw | impact | mins
 let reportCopyStatus = null;
 let notifyTitle = "", notifyBody = "", notifyStatus = null, notifySending = false;
 const GH_TOKEN_KEY = "ffa_gh_dispatch_token";
@@ -1364,6 +1363,65 @@ function buildTransferImpact(groupId) {
     return { team, startWeek, actual, without: actual - (inPts - outPts), diff: inPts - outPts, inPts, outPts, signedRows, soldRows, cum };
   }).filter(Boolean).sort((a, b) => b.diff - a.diff);
   return { rows, lastWeek };
+}
+
+// Short appearances: 1–59 minutes earns 1 point instead of 2, so each one costs the owner a point.
+// Counts only gameweeks the manager actually owned the player. The data can't tell "subbed off"
+// from "came on late", so each entry shows the minutes played.
+let minsExpandedTeam = null;
+function buildShortAppearances(groupId) {
+  const teams = groupTeams(data, groupId);
+  const rows = teams.map((team) => ({ team, items: [] }));
+  const byTeam = {};
+  rows.forEach((r) => { byTeam[r.team.id] = r; });
+  getAllOwnershipEntries(data).forEach((o) => {
+    const r = byTeam[o.teamId];
+    const p = data.players.find((pp) => pp.id === o.playerId);
+    if (!r || !p) return;
+    const from = Math.max(1, o.fromWeek);
+    const to = o.toWeek === null ? data.totalWeeks : Math.min(data.totalWeeks, o.toWeek);
+    for (let w = from; w <= to; w++) {
+      const mins = (((data.playerStats || {})[p.id] || {})[w] || {}).minutes;
+      if (typeof mins === "number" && mins >= 1 && mins <= 59) r.items.push({ player: p, week: w, mins });
+    }
+  });
+  rows.forEach((r) => {
+    r.items.sort((a, b) => b.week - a.week || b.mins - a.mins);
+    r.lost = r.items.reduce((sum, i) => sum + (calculateStatPoints(i.player.position, "minutes", 60) - calculateStatPoints(i.player.position, "minutes", i.mins)), 0);
+  });
+  rows.sort((a, b) => b.lost - a.lost);
+  return rows;
+}
+
+function renderShortAppearances(groupId) {
+  const rows = buildShortAppearances(groupId);
+  if (!rows.some((r) => r.items.length)) return `<div class="muted" style="padding:4px 2px;">No short appearances recorded yet.</div>`;
+  const total = rows.reduce((a, r) => a + r.lost, 0);
+  return `
+    <div style="margin-bottom:14px;">
+      <div class="group-label">⏱ Missed the 60-minute point</div>
+      <div class="muted" style="margin:2px 2px 10px;font-size:12.5px;">Appearances of 1–59 minutes score 1 point instead of 2. Counts only weeks the manager owned the player. Includes late subs coming on as well as players taken off early. Tap a manager for the detail.</div>
+      <div class="list-card">
+        ${rows.map((r) => {
+          const open = minsExpandedTeam === r.team.id;
+          const players = {};
+          r.items.forEach((i) => { (players[i.player.id] = players[i.player.id] || { p: i.player, list: [] }).list.push(i); });
+          const grouped = Object.values(players).sort((a, b) => b.list.length - a.list.length);
+          return `
+          <div class="manage-row" style="padding:10px 16px;gap:8px;cursor:pointer;" data-action="toggle-mins-team" data-team-id="${r.team.id}">
+            <span style="flex:1;font-weight:600;">${esc(r.team.name)} <span class="muted" style="margin:0;">${open ? "▾" : "▸"}</span></span>
+            <span style="width:92px;text-align:right;font-size:13px;">${r.items.length} games</span>
+            <strong style="width:52px;text-align:right;color:${r.lost ? "#b3261e" : "inherit"};">-${r.lost}</strong>
+          </div>
+          ${open ? `<div style="padding:2px 16px 10px;background:rgba(0,0,0,.02);">${grouped.length ? grouped.map((g) => `
+            <div style="padding:5px 0;font-size:13px;cursor:pointer;" data-action="show-player-points-modal" data-player-id="${g.p.id}">
+              <strong>${esc(g.p.name)}</strong> <span class="muted" style="margin:0;font-size:11.5px;">${esc(g.p.club || "")} · ${g.list.length}×</span>
+              <div class="muted" style="margin:1px 0 0;font-size:12px;">${g.list.map((i) => `GW${i.week}: ${i.mins}'`).join(" · ")}</div>
+            </div>`).join("") : `<div class="muted" style="font-size:13px;padding:6px 0;">None 🎉</div>`}</div>` : ""}`;
+        }).join("")}
+      </div>
+      <div class="muted" style="margin:8px 2px 0;font-size:12px;">League total: ${total} points missed.</div>
+    </div>`;
 }
 
 function renderTransferImpact(groupId) {
@@ -4002,6 +4060,7 @@ function renderReportTabs() {
     ["bestbuys", "💰", "Buys & Duds"],
     ["totw", "⭐", "Team of the Week"],
     ["impact", "🔀", "Transfer Impact"],
+    ["mins", "⏱", "Short Mins"],
   ];
   return `<div class="report-tabs">${tabs.map(([key, ico, label]) => `
     <button class="rt-btn ${reportSubTab === key ? "active" : ""}" data-action="set-report-subtab" data-subtab="${key}"><span class="rt-ico">${ico}</span><span>${label}</span></button>`).join("")}</div>`;
@@ -4051,7 +4110,7 @@ function renderReportPublic() {
     <div class="card">
       <h2 class="card-title">Weekly Report</h2>
       ${renderReportTabs()}
-      ${reportSubTab === "leaderboard" ? renderManagerLeaderboard(activeGroupId) : reportSubTab === "bestbuys" ? renderBestBuysAndDuds(activeGroupId) : reportSubTab === "totw" ? renderTeamOfTheWeek(activeGroupId) : reportSubTab === "impact" ? renderTransferImpact(activeGroupId) : `
+      ${reportSubTab === "leaderboard" ? renderManagerLeaderboard(activeGroupId) : reportSubTab === "bestbuys" ? renderBestBuysAndDuds(activeGroupId) : reportSubTab === "totw" ? renderTeamOfTheWeek(activeGroupId) : reportSubTab === "impact" ? renderTransferImpact(activeGroupId) : reportSubTab === "mins" ? renderShortAppearances(activeGroupId) : `
       <div class="add-row" style="margin-bottom:14px;flex-wrap:wrap;">
         <select class="select" id="report-week-select" style="width:auto;">
           <option value="all" ${reportWeek === "all" ? "selected" : ""}>All Weeks</option>
@@ -4081,7 +4140,7 @@ function renderWeeklyReportAdmin(weekOptions) {
       </label>
       <p class="muted">Admin-only for now, so you can check it looks right before making it public. Pulls together whichever week's Points/Goals/Assists/Clean Sheets you've already entered.</p>
       ${renderReportTabs()}
-      ${reportSubTab === "leaderboard" ? renderManagerLeaderboard(adminGroupId) : reportSubTab === "bestbuys" ? renderBestBuysAndDuds(adminGroupId) : reportSubTab === "totw" ? renderTeamOfTheWeek(adminGroupId) : reportSubTab === "impact" ? renderTransferImpact(adminGroupId) : `
+      ${reportSubTab === "leaderboard" ? renderManagerLeaderboard(adminGroupId) : reportSubTab === "bestbuys" ? renderBestBuysAndDuds(adminGroupId) : reportSubTab === "totw" ? renderTeamOfTheWeek(adminGroupId) : reportSubTab === "impact" ? renderTransferImpact(adminGroupId) : reportSubTab === "mins" ? renderShortAppearances(adminGroupId) : `
       <div class="add-row" style="margin-bottom:14px;flex-wrap:wrap;">
         <select class="select" id="report-week-select" style="width:auto;">
           <option value="all" ${reportWeek === "all" ? "selected" : ""}>All Weeks</option>
@@ -4387,6 +4446,7 @@ function handleAction(e) {
   else if (action === "view-login") { view = "login"; loginError = ""; render(); }
   else if (action === "exit-admin") { pauseSync = false; view = "public"; render(); }
   else if (action === "set-admin-tab") { adminTab = el.dataset.tab; render(); }
+  else if (action === "toggle-mins-team") { minsExpandedTeam = minsExpandedTeam === el.dataset.teamId ? null : el.dataset.teamId; render(); }
   else if (action === "set-report-subtab") { reportSubTab = el.dataset.subtab; render(); }
   else if (action === "copy-weekly-report") {
     const weekParam = reportWeek === "all" ? null : reportWeek;
