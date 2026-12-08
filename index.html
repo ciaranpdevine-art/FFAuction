@@ -256,7 +256,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "198"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "199"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -1596,7 +1596,54 @@ function renderShortAppearances(groupId) {
         }).join("")}
       </div>
     </div>`;
+  // Where each manager's points come from (owned weeks only). "Other" is whatever is left of the
+  // real weekly score after the five named sources, so cards, goals conceded, saves etc. land there
+  // and every manager's bar adds up to the points they actually scored.
+  const srcDefs = [["mins", "Minutes", "#888780"], ["cs", "Clean sheets", "#378ADD"], ["ga", "Goals and assists", "#1D9E75"], ["bonus", "Bonus", "#EF9F27"], ["defcon", "DEFCON", "#7F77DD"], ["other", "Other", "#B4B2A9"]];
+  const srcMap = {};
+  groupTeams(data, groupId).forEach((t) => { srcMap[t.id] = { team: t, v: { mins: 0, cs: 0, ga: 0, bonus: 0, defcon: 0, other: 0 }, total: 0 }; });
+  getAllOwnershipEntries(data).forEach((o) => {
+    const x = srcMap[o.teamId];
+    const p = data.players.find((pp) => pp.id === o.playerId);
+    if (!x || !p) return;
+    const from = Math.max(1, o.fromWeek);
+    const to = o.toWeek === null ? data.totalWeeks : Math.min(data.totalWeeks, o.toWeek);
+    for (let w = from; w <= to; w++) {
+      const score = (data.scores[p.id] || {})[w];
+      if (score === undefined || score === null) continue;
+      const st = ((data.playerStats || {})[p.id] || {})[w] || {};
+      const pts = (k) => calculateStatPoints(p.position, k, Number(st[k]) || 0) || 0;
+      const mins = pts("minutes"), cs = pts("cleanSheets"), ga = pts("goals") + pts("assists"), bonus = Number(st.bonusPoints) || 0, dc = pts("defcon");
+      x.v.mins += mins; x.v.cs += cs; x.v.ga += ga; x.v.bonus += bonus; x.v.defcon += dc;
+      x.v.other += score - (mins + cs + ga + bonus + dc);
+      x.total += score;
+    }
+  });
+  const srcRows = Object.values(srcMap).sort((a, b) => b.total - a.total);
+  const srcHtml = `
+    <div style="margin-bottom:18px;">
+      <div class="group-label">🧮 Where the points come from</div>
+      <div class="muted" style="margin:2px 2px 10px;font-size:12.5px;">Each bar is 100% of that manager's points, split by source, counting only weeks they owned the player. Other is cards, goals conceded, saves and anything else, and can be negative.</div>
+      <div style="display:flex;flex-wrap:wrap;gap:4px 12px;margin:0 2px 10px;font-size:12px;">
+        ${srcDefs.map(([, l, c]) => `<span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${c};margin-right:5px;"></span>${l}</span>`).join("")}
+      </div>
+      <div class="list-card" style="padding:4px 16px;">
+        ${srcRows.map((x) => {
+          const pos = srcDefs.reduce((a, [k]) => a + Math.max(0, x.v[k]), 0) || 1;
+          const pct = (n) => (x.total ? Math.round((n / x.total) * 100) : 0);
+          return `
+          <div style="padding:10px 0;border-bottom:1px solid var(--line);">
+            <div style="display:flex;justify-content:space-between;font-size:14px;margin-bottom:5px;"><span style="font-weight:600;">${esc(x.team.name)}</span><span class="muted" style="margin:0;font-size:12.5px;">${x.total} pts</span></div>
+            <div style="display:flex;height:22px;border-radius:4px;overflow:hidden;background:#eee;">
+              ${srcDefs.map(([k, , c]) => { const w = (Math.max(0, x.v[k]) / pos) * 100; return `<div style="width:${w}%;background:${c};display:flex;align-items:center;justify-content:center;font-size:11px;color:#fff;overflow:hidden;">${w >= 9 ? pct(x.v[k]) + "%" : ""}</div>`; }).join("")}
+            </div>
+            <div class="muted" style="margin:5px 0 0;font-size:12px;display:flex;flex-wrap:wrap;gap:2px 12px;">${srcDefs.map(([k, l]) => `<span>${x.v[k]} ${l.toLowerCase()} (${pct(x.v[k])}%)</span>`).join("")}</div>
+          </div>`;
+        }).join("")}
+      </div>
+    </div>`;
   return `
+    ${srcHtml}
     ${overviewHtml}
     ${minsHtml}
     ${gaHtml}
