@@ -256,7 +256,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "195"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "196"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -1558,10 +1558,45 @@ function renderShortAppearances(groupId) {
   const emptyLine = (r) => r.empty.length ? `
     <div style="padding:5px 0;font-size:13px;"><strong>Empty squad slot</strong> <span class="muted" style="margin:0;font-size:11.5px;">${r.empty.length}×</span>
       <div class="muted" style="margin:1px 0 0;font-size:12px;">${r.empty.map((w) => "GW" + w).join(" · ")}</div></div>` : "";
+  const csMap = {};
+  groupTeams(data, groupId).forEach((t) => { csMap[t.id] = { team: t, items: [], n: 0 }; });
+  getAllOwnershipEntries(data).forEach((o) => {
+    const x = csMap[o.teamId];
+    const p = data.players.find((pp) => pp.id === o.playerId);
+    if (!x || !p || p.position !== "DEF") return;
+    const from = Math.max(1, o.fromWeek);
+    const to = o.toWeek === null ? data.totalWeeks : Math.min(data.totalWeeks, o.toWeek);
+    for (let w = from; w <= to; w++) {
+      const cs = Number((((data.playerStats || {})[p.id] || {})[w] || {}).cleanSheets) || 0;
+      if (cs > 0) { x.items.push({ player: p, week: w, val: cs }); x.n += cs; }
+    }
+    x.items.sort((a, b) => b.week - a.week);
+  });
+  const csRows = Object.values(csMap).sort((a, b) => b.n - a.n);
+  const csMax = Math.max(1, ...csRows.map((x) => x.n));
+  const csPts = calculateStatPoints("DEF", "cleanSheets", 1) || 4;
+  const csHtml = `
+    <div style="margin-bottom:18px;">
+      <div class="group-label">🧤 Defender clean sheets</div>
+      <div class="muted" style="margin:2px 2px 10px;font-size:12.5px;">Clean sheets kept by each manager's defenders while they owned them, worth ${csPts} points each. Tap a manager to see which defenders.</div>
+      <div class="list-card" style="padding:4px 16px;">
+        ${csRows.map((x) => {
+          const key = "cs:" + x.team.id;
+          const open = minsExpandedTeam === key;
+          return `
+          <div style="padding:10px 0;cursor:pointer;border-bottom:1px solid var(--line);" data-action="toggle-mins-team" data-key="${key}">
+            <div style="display:flex;justify-content:space-between;font-size:14px;margin-bottom:5px;"><span style="font-weight:600;">${esc(x.team.name)} <span class="muted" style="margin:0;">${open ? "▾" : "▸"}</span></span><span class="muted" style="margin:0;font-size:12.5px;">${x.n} clean sheet${x.n === 1 ? "" : "s"} · ${x.n * csPts} pts</span></div>
+            <div style="height:16px;border-radius:4px;overflow:hidden;background:#eee;"><div style="width:${(x.n / csMax) * 100}%;height:100%;background:#378ADD;"></div></div>
+            ${open ? `<div style="margin-top:6px;">${x.items.length ? valLines(x.items, (i) => `GW${i.week}`) : `<div class="muted" style="font-size:13px;">None yet</div>`}</div>` : ""}
+          </div>`;
+        }).join("")}
+      </div>
+    </div>`;
   return `
     ${overviewHtml}
     ${minsHtml}
     ${gaHtml}
+    ${csHtml}
     ${table("nm", "⏱ Subbed off just short of 60", "Players taken off between 55 and 59 minutes score 1 point instead of 2. Counts only weeks the manager owned the player. Tap a manager for the detail.", nmSorted, (r) => r.items.length, null, (r) => playerLines(r.items, true))}
     ${table("dnp", "🪑 Didn't play (0 minutes)", "Games where the player's team had played but he got 0 minutes, out of every game your 11 could have played so far (11 per completed week, so the total grows each week). A missing squad player (fewer than 11) counts as an empty slot for every completed week. Counts only weeks the manager owned the player.", dnpSorted, (r) => `${r.dnpTotal} <span class="muted" style="margin:0;font-weight:500;">of ${r.possible}</span>`, null, (r) => playerLines(r.dnp, false) + emptyLine(r))}
     ${table("dc", "🛡️ One action short of DEFCON", "Defenders on 9 (need 10) and midfielders/forwards on 11 (need 12) missed the +2 bonus by a single action. Approximate: the source's DEFCON figure is partly estimated. Counts only weeks the manager owned the player.", dcSorted, (r) => r.defcon.length, null, (r) => valLines(r.defcon, (i) => `GW${i.week}: ${i.val}/${i.need}`))}
