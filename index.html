@@ -256,7 +256,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "197"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "198"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -4243,7 +4243,7 @@ function renderReportTabs() {
     ["bestbuys", "💰", "Buys & Duds"],
     ["totw", "⭐", "Team of the Week"],
     ["impact", "🔀", "Transfer Impact"],
-    ["mins", "⏱", "Near Misses"],
+    ["mins", "📊", "Insights"],
   ];
   return `<div class="report-tabs">${tabs.map(([key, ico, label]) => `
     <button class="rt-btn ${reportSubTab === key ? "active" : ""}" data-action="set-report-subtab" data-subtab="${key}"><span class="rt-ico">${ico}</span><span>${label}</span></button>`).join("")}</div>`;
