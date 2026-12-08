@@ -256,7 +256,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "196"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "197"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -1559,7 +1559,7 @@ function renderShortAppearances(groupId) {
     <div style="padding:5px 0;font-size:13px;"><strong>Empty squad slot</strong> <span class="muted" style="margin:0;font-size:11.5px;">${r.empty.length}×</span>
       <div class="muted" style="margin:1px 0 0;font-size:12px;">${r.empty.map((w) => "GW" + w).join(" · ")}</div></div>` : "";
   const csMap = {};
-  groupTeams(data, groupId).forEach((t) => { csMap[t.id] = { team: t, items: [], n: 0 }; });
+  groupTeams(data, groupId).forEach((t) => { csMap[t.id] = { team: t, items: [], n: 0, games: 0 }; });
   getAllOwnershipEntries(data).forEach((o) => {
     const x = csMap[o.teamId];
     const p = data.players.find((pp) => pp.id === o.playerId);
@@ -1567,26 +1567,30 @@ function renderShortAppearances(groupId) {
     const from = Math.max(1, o.fromWeek);
     const to = o.toWeek === null ? data.totalWeeks : Math.min(data.totalWeeks, o.toWeek);
     for (let w = from; w <= to; w++) {
-      const cs = Number((((data.playerStats || {})[p.id] || {})[w] || {}).cleanSheets) || 0;
+      const st = ((data.playerStats || {})[p.id] || {})[w] || {};
+      const cs = Number(st.cleanSheets) || 0;
+      if ((Number(st.minutes) || 0) > 0) x.games++;
       if (cs > 0) { x.items.push({ player: p, week: w, val: cs }); x.n += cs; }
     }
     x.items.sort((a, b) => b.week - a.week);
   });
-  const csRows = Object.values(csMap).sort((a, b) => b.n - a.n);
-  const csMax = Math.max(1, ...csRows.map((x) => x.n));
+  Object.values(csMap).forEach((x) => { x.games = Math.max(x.games, x.n); x.rate = x.games ? Math.round((x.n / x.games) * 100) : 0; });
+  const csRows = Object.values(csMap).sort((a, b) => b.rate - a.rate || b.n - a.n);
   const csPts = calculateStatPoints("DEF", "cleanSheets", 1) || 4;
   const csHtml = `
     <div style="margin-bottom:18px;">
       <div class="group-label">🧤 Defender clean sheets</div>
-      <div class="muted" style="margin:2px 2px 10px;font-size:12.5px;">Clean sheets kept by each manager's defenders while they owned them, worth ${csPts} points each. Tap a manager to see which defenders.</div>
+      <div style="display:flex;gap:12px;margin:6px 2px 0;font-size:12px;"><span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#378ADD;margin-right:5px;"></span>Clean sheet</span><span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#B4B2A9;margin-right:5px;"></span>Goal conceded</span></div>
+      <div class="muted" style="margin:2px 2px 10px;font-size:12.5px;">Every game a manager's defenders played (while owned), split into clean sheets and games where a goal was conceded. A clean sheet is worth ${csPts} points. Ranked by clean sheet rate. Tap a manager to see which defenders.</div>
       <div class="list-card" style="padding:4px 16px;">
         ${csRows.map((x) => {
           const key = "cs:" + x.team.id;
           const open = minsExpandedTeam === key;
           return `
           <div style="padding:10px 0;cursor:pointer;border-bottom:1px solid var(--line);" data-action="toggle-mins-team" data-key="${key}">
-            <div style="display:flex;justify-content:space-between;font-size:14px;margin-bottom:5px;"><span style="font-weight:600;">${esc(x.team.name)} <span class="muted" style="margin:0;">${open ? "▾" : "▸"}</span></span><span class="muted" style="margin:0;font-size:12.5px;">${x.n} clean sheet${x.n === 1 ? "" : "s"} · ${x.n * csPts} pts</span></div>
-            <div style="height:16px;border-radius:4px;overflow:hidden;background:#eee;"><div style="width:${(x.n / csMax) * 100}%;height:100%;background:#378ADD;"></div></div>
+            <div style="display:flex;justify-content:space-between;font-size:14px;margin-bottom:5px;"><span style="font-weight:600;">${esc(x.team.name)} <span class="muted" style="margin:0;">${open ? "▾" : "▸"}</span></span><span class="muted" style="margin:0;font-size:12.5px;">${x.rate}% clean sheets</span></div>
+            <div style="display:flex;height:16px;border-radius:4px;overflow:hidden;background:#B4B2A9;"><div style="width:${x.rate}%;background:#378ADD;"></div></div>
+            <div class="muted" style="margin:5px 0 0;font-size:12px;display:flex;gap:14px;flex-wrap:wrap;"><span>${x.n} clean sheet${x.n === 1 ? "" : "s"} · ${x.n * csPts} pts</span><span>${x.games - x.n} conceded</span><span>of ${x.games}</span></div>
             ${open ? `<div style="margin-top:6px;">${x.items.length ? valLines(x.items, (i) => `GW${i.week}`) : `<div class="muted" style="font-size:13px;">None yet</div>`}</div>` : ""}
           </div>`;
         }).join("")}
