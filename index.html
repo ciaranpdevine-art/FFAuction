@@ -256,7 +256,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "199"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "200"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -3226,6 +3226,7 @@ function getTopScorer(week) {
   const teamById = {};
   teams.forEach((t) => { teamById[t.id] = t; });
   let best = null;
+  let tied = [];
   getAllOwnershipEntries(data).forEach((o) => {
     const team = teamById[o.teamId];
     if (!team) return;
@@ -3240,22 +3241,25 @@ function getTopScorer(week) {
       const to = o.toWeek === null ? data.totalWeeks : Math.min(data.totalWeeks, o.toWeek);
       for (let w = from; w <= to; w++) pts += ((data.scores[p.id] || {})[w]) || 0;
     }
-    if (!best || pts > best.points) best = { player: p, points: pts, teamName: team.name };
+    if (!best || pts > best.points) { best = { player: p, points: pts, teamName: team.name }; tied = [best]; }
+    else if (pts === best.points) tied.push({ player: p, points: pts, teamName: team.name });
   });
   if (!best || best.points <= 0) return null;
+  best.ties = tied; // everyone sharing the top score
   return best;
 }
 
 function renderTable(teamTotals) {
   const topScorer = getTopScorer(selectedWeek);
-  const topScorerPhoto = topScorer ? renderPlayerPhotoImg(topScorer.player, 34) : "";
+  const topList = topScorer ? (topScorer.ties || [topScorer]) : [];
   const banner = topScorer ? `
-    <div class="card" style="display:flex;align-items:center;gap:12px;padding:14px 16px;margin-bottom:14px;cursor:pointer;" data-action="show-player-points-modal" data-player-id="${topScorer.player.id}">
-      ${topScorerPhoto || `<span style="font-size:22px;">🏆</span>`}
-      <div>
-        <div class="stat-label" style="text-align:left;margin-bottom:2px;">${selectedWeek ? `Player of the week · Wk ${selectedWeek}` : "Top scorer this season"}</div>
-        <div style="font-weight:700;font-size:15px;">${esc(topScorer.player.name)}${topScorer.teamName ? ` <span class="muted" style="margin:0;font-size:12px;font-weight:600;">(${esc(topScorer.teamName)})</span>` : ""} — ${topScorer.points} pts</div>
-      </div>
+    <div class="card" style="padding:14px 16px;margin-bottom:14px;">
+      <div class="stat-label" style="text-align:left;margin-bottom:6px;">${selectedWeek ? `Player${topList.length > 1 ? "s" : ""} of the week · Wk ${selectedWeek}` : `Top scorer${topList.length > 1 ? "s" : ""} this season`}${topList.length > 1 ? ` · tied on ${topScorer.points} pts` : ""}</div>
+      ${topList.map((t) => `
+      <div style="display:flex;align-items:center;gap:12px;padding:4px 0;cursor:pointer;" data-action="show-player-points-modal" data-player-id="${t.player.id}">
+        ${renderPlayerPhotoImg(t.player, 34) || `<span style="font-size:22px;">🏆</span>`}
+        <div style="font-weight:700;font-size:15px;">${esc(t.player.name)}${t.teamName ? ` <span class="muted" style="margin:0;font-size:12px;font-weight:600;">(${esc(t.teamName)})</span>` : ""}${topList.length > 1 ? "" : ` — ${t.points} pts`}</div>
+      </div>`).join("")}
     </div>
   ` : "";
   let yetToPlayNote = "";
