@@ -256,7 +256,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "200"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "201"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -379,6 +379,7 @@ let selectedWeek = null; // null = season
 let expandedTeam = null;
 let selectedTeamId = null;
 let selectedSquadTeamId = null;
+let playerListPeriod = "season"; // season | window (points and stats from the latest transfer window onwards)
 let playerListFilter = "all"; // all | available | unavailable
 let playerPositionFilter = "ALL"; // ALL | GK | DEF | MID | FWD
 let playerSearchQuery = "";
@@ -1048,10 +1049,21 @@ function renderTeamSelectBar() {
   `;
 }
 
-function getPlayerSeasonPoints(playerId) {
+function getPlayerSeasonPoints(playerId, fromWeek) {
   const weekly = data.scores[playerId] || {};
-  return Object.values(weekly).reduce((a, b) => a + b, 0);
+  return Object.keys(weekly).reduce((a, w) => (Number(w) >= (fromWeek || 1) ? a + (weekly[w] || 0) : a), 0);
 }
+// First gameweek that counts after the most recent transfer window (signings take effect from here).
+function getWindowStartWeek() {
+  const log = (data.transferLog || []).filter((t) => t.type === "signed" && t.week);
+  if (!log.length) return 1;
+  const wins = data.transferWindows || [];
+  const ids = new Set(log.map((t) => t.windowId));
+  const latest = wins.filter((w) => ids.has(w.id)).pop();
+  const pool = latest ? log.filter((t) => t.windowId === latest.id) : log;
+  return Math.min(...pool.map((t) => t.week));
+}
+function playerListFrom() { return playerListPeriod === "window" ? getWindowStartWeek() : 1; }
 
 function computeManagerStatTotals(groupId) {
   const teams = groupTeams(data, groupId);
@@ -1939,10 +1951,12 @@ function calculateStatPoints(position, statKey, value) {
   return null;
 }
 
-function getPlayerSeasonStats(playerId) {
+function getPlayerSeasonStats(playerId, fromWeek) {
   const weeks = ((data.playerStats || {})[playerId]) || {};
   const totals = { minutes: 0, goals: 0, assists: 0, cleanSheets: 0, yellowCards: 0, redCards: 0, saves: 0, goalsConceded: 0, defcon: 0, bonusPoints: 0 };
-  Object.values(weeks).forEach((w) => {
+  Object.keys(weeks).forEach((wk) => {
+    if (Number(wk) < (fromWeek || 1)) return;
+    const w = weeks[wk];
     totals.minutes += w.minutes || 0;
     totals.goals += w.goals || 0;
     totals.assists += w.assists || 0;
@@ -2372,10 +2386,10 @@ const PLAYER_LIST_STAT_SHORT_LABELS = { points: "Pts", minutes: "Mins", goals: "
 function getPlayerStatForList(p, statKey) {
   if (statKey === "points") {
     const hasAnyScore = data.scores[p.id] && Object.keys(data.scores[p.id]).length > 0;
-    return hasAnyScore ? getPlayerSeasonPoints(p.id) : null;
+    return hasAnyScore ? getPlayerSeasonPoints(p.id, playerListFrom()) : null;
   }
   if (!isStatVisibleForPosition(p.position, statKey)) return null;
-  const stats = getPlayerSeasonStats(p.id);
+  const stats = getPlayerSeasonStats(p.id, playerListFrom());
   return stats[statKey] !== undefined ? stats[statKey] : null;
 }
 
@@ -2383,13 +2397,14 @@ function getPlayerStatForList(p, statKey) {
 // flat rate per unit — these must be calculated week-by-week and summed, never by applying
 // the threshold to a season total (110 season minutes across two 55-min games isn't "one 60+ game").
 const PER_GAME_THRESHOLD_STATS = ["minutes", "saves", "goalsConceded", "defcon"];
-function getSeasonStatPoints(playerId, position, statKey) {
+function getSeasonStatPoints(playerId, position, statKey, fromWeek) {
   if (statKey === "points" || !SCORING_TABLE[position]) return null;
   if (PER_GAME_THRESHOLD_STATS.includes(statKey)) {
     const weeks = (data.playerStats || {})[playerId] || {};
     let total = 0;
     let hasAny = false;
     Object.keys(weeks).forEach((w) => {
+      if (Number(w) < (fromWeek || 1)) return;
       const val = weeks[w][statKey];
       if (val !== undefined) {
         hasAny = true;
@@ -2401,7 +2416,7 @@ function getSeasonStatPoints(playerId, position, statKey) {
   }
   // Simple per-unit stats (goals, assists, clean sheets, cards, bonus): season total × rate
   // gives the same answer as summing week-by-week, so this is safe to compute directly.
-  const seasonVal = getPlayerSeasonStats(playerId)[statKey];
+  const seasonVal = getPlayerSeasonStats(playerId, fromWeek)[statKey];
   if (seasonVal === undefined) return null;
   return calculateStatPoints(position, statKey, seasonVal);
 }
@@ -2413,7 +2428,7 @@ function buildTopPerformersDashboard(groupId, filterMode) {
     if (filterMode === "unavailable") return !!owner;
     return true; // all
   });
-  const withStats = players.map((p) => ({ player: p, stats: getPlayerSeasonStats(p.id), points: getPlayerSeasonPoints(p.id) }));
+  const withStats = players.map((p) => ({ player: p, stats: getPlayerSeasonStats(p.id, playerListFrom()), points: getPlayerSeasonPoints(p.id, playerListFrom()) }));
   const topByPoints = withStats
     .filter((x) => x.points > 0)
     .sort((a, b) => b.points - a.points)
@@ -2467,6 +2482,12 @@ function renderTopPerformersDashboard(groupId, filterMode) {
 }
 
 function renderPlayerList() {
+  const periodBar = `
+    <div class="week-bar" data-scroll-id="player-period">
+      <button class="week-chip ${playerListPeriod === "season" ? "active" : ""}" data-action="set-player-period" data-period="season">Whole season</button>
+      <button class="week-chip ${playerListPeriod === "window" ? "active" : ""}" data-action="set-player-period" data-period="window">Since transfer window (GW${getWindowStartWeek()}+)</button>
+    </div>
+  `;
   const filters = [
     ["all", "All"],
     ["available", "Available"],
@@ -2515,7 +2536,7 @@ function renderPlayerList() {
     return renderTopPerformersDashboard(activeGroupId, playerListFilter) + `<div style="margin-bottom:16px;">
       <button class="btn-primary" data-action="open-compare-modal" style="width:100%;">⚖️ Compare Players</button>
     </div>
-    ` + filterBar + positionFilterBar + searchBar + statFilterBar + `<div class="muted">No players match this filter.</div>`;
+    ` + periodBar + filterBar + positionFilterBar + searchBar + statFilterBar + `<div class="muted">No players match this filter.</div>`;
   }
 
   const statLabel = PLAYER_LIST_STAT_SHORT_LABELS[playerListStatFilter];
@@ -2526,14 +2547,14 @@ function renderPlayerList() {
     if (primary !== 0 || playerListStatFilter === "points") return primary;
     // Tied on the raw stat count — break the tie by whichever position earns more points for it
     // (e.g. 3 goals is worth more to a MID than a FWD under most scoring rules).
-    const aPts = getSeasonStatPoints(a.id, a.position, playerListStatFilter);
-    const bPts = getSeasonStatPoints(b.id, b.position, playerListStatFilter);
+    const aPts = getSeasonStatPoints(a.id, a.position, playerListStatFilter, playerListFrom());
+    const bPts = getSeasonStatPoints(b.id, b.position, playerListStatFilter, playerListFrom());
     return (bPts === null ? -Infinity : bPts) - (aPts === null ? -Infinity : aPts);
   });
   const body = sorted.map((p) => {
     const owner = findOwningTeam(data, p.id, activeGroupId);
     const val = getPlayerStatForList(p, playerListStatFilter);
-    const ptsContribution = playerListStatFilter !== "points" ? getSeasonStatPoints(p.id, p.position, playerListStatFilter) : null;
+    const ptsContribution = playerListStatFilter !== "points" ? getSeasonStatPoints(p.id, p.position, playerListStatFilter, playerListFrom()) : null;
     return `
       <div class="manage-row" style="padding:10px 16px;cursor:pointer;" data-action="show-player-points-modal" data-player-id="${p.id}">
         <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-right:8px;">${p.position ? `<span class="pos-badge">${p.position}</span>` : ""}${esc(p.name)}${p.club ? ` <span class="muted" style="margin:0;font-size:12px;">· ${esc(p.club)}</span>` : ""}</span>
@@ -2551,7 +2572,7 @@ function renderPlayerList() {
   return renderTopPerformersDashboard(activeGroupId, playerListFilter) + `<div style="margin-bottom:16px;">
       <button class="btn-primary" data-action="open-compare-modal" style="width:100%;">⚖️ Compare Players</button>
     </div>
-    ` + filterBar + positionFilterBar + searchBar + statFilterBar + `<div class="list-card">${body}</div>`;
+    ` + periodBar + filterBar + positionFilterBar + searchBar + statFilterBar + `<div class="list-card">${body}</div>`;
 }
 
 const DIFFICULTY_COLORS = { 1: "#1B5E20", 2: "#8BC34A", 3: "#F5A623", 4: "#EF5350", 5: "#B71C1C" };
@@ -4675,6 +4696,7 @@ function handleAction(e) {
   }
   else if (action === "select-pitch-week") { pitchViewWeek = Number(el.dataset.week); render(); }
   else if (action === "select-transfers-team") { selectedTransfersViewTeamId = el.dataset.teamId; render(); }
+  else if (action === "set-player-period") { playerListPeriod = el.dataset.period; render(); }
   else if (action === "set-player-filter") { playerListFilter = el.dataset.filter; render(); }
   else if (action === "set-player-position-filter") { playerPositionFilter = el.dataset.position; render(); }
   else if (action === "view-login") { view = "login"; loginError = ""; render(); }
