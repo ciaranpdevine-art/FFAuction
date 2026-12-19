@@ -256,7 +256,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "206"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "207"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -2899,28 +2899,55 @@ function renderPitchView(team) {
 }
 
 function renderTeamStatsView(team) {
-  const rows = sortRoster(team.roster).map((p) => {
-    const s = getPlayerSeasonStats(p.id);
+  const cols = [
+    ["points", "PTS"], ["minutes", "MP"], ["goals", "G"], ["assists", "A"], ["cleanSheets", "CS"], ["goalsConceded", "GC"],
+    ["yellowCards", "YC"], ["redCards", "RC"], ["saves", "SV"], ["defcon", "DC"], ["bonusPoints", "BON"],
+  ];
+  const roster = sortRoster(team.roster);
+  const totals = {};
+  cols.forEach(([k]) => { totals[k] = 0; });
+  const cellStyle = "padding:8px 6px;text-align:center;font-size:13.5px;min-width:38px;border-top:1px solid var(--line);";
+  const stickyBase = "position:sticky;left:0;z-index:1;background:#fff;";
+  const rows = roster.map((p) => {
+    const st = getPlayerSeasonStats(p.id);
+    const cells = cols.map(([k]) => {
+      if (k !== "points" && !isStatVisibleForPosition(p.position, k)) return `<td style="${cellStyle}color:var(--muted);">–</td>`;
+      const v = k === "points" ? p.points : st[k];
+      totals[k] += Number(v) || 0;
+      return `<td style="${cellStyle}${k === "points" ? "font-weight:800;" : ""}">${v === undefined ? "–" : v}</td>`;
+    }).join("");
     return `
-      <div class="manage-row" style="flex-wrap:wrap;padding:12px 16px;gap:10px;cursor:pointer;" data-action="show-player-points-modal" data-player-id="${p.id}">
-        <span style="flex:1;min-width:120px;">${p.position ? `<span class="pos-badge">${p.position}</span>` : ""}${p.injured ? `<span title="Injured">🚩</span> ` : ""}${p.international ? `<span title="International duty">✈️</span> ` : ""}${p.customTag ? `<span>${esc(p.customTag)}</span> ` : ""}${esc(p.name)}<br><span class="muted" style="margin:0;font-size:11.5px;">${p.club ? esc(p.club) : ""}</span></span>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <div style="text-align:center;"><div class="stat-label">Pts</div>${scoreTile(p.points, true, false, false)}</div>
-          ${isStatVisibleForPosition(p.position, "minutes") ? `<div style="text-align:center;"><div class="stat-label">Mins</div>${scoreTile(s.minutes, true, false, false)}</div>` : ""}
-          ${isStatVisibleForPosition(p.position, "goals") ? `<div style="text-align:center;"><div class="stat-label">G</div>${scoreTile(s.goals, true, false, false)}</div>` : ""}
-          ${isStatVisibleForPosition(p.position, "assists") ? `<div style="text-align:center;"><div class="stat-label">A</div>${scoreTile(s.assists, true, false, false)}</div>` : ""}
-          ${isStatVisibleForPosition(p.position, "cleanSheets") ? `<div style="text-align:center;"><div class="stat-label">CS</div>${scoreTile(s.cleanSheets, true, false, false)}</div>` : ""}
-          ${isStatVisibleForPosition(p.position, "yellowCards") ? `<div style="text-align:center;"><div class="stat-label">Y</div>${scoreTile(s.yellowCards, true, false, false)}</div>` : ""}
-          ${isStatVisibleForPosition(p.position, "redCards") ? `<div style="text-align:center;"><div class="stat-label">R</div>${scoreTile(s.redCards, true, false, false)}</div>` : ""}
-          ${isStatVisibleForPosition(p.position, "saves") ? `<div style="text-align:center;"><div class="stat-label">SV</div>${scoreTile(s.saves, true, false, false)}</div>` : ""}
-          ${isStatVisibleForPosition(p.position, "goalsConceded") ? `<div style="text-align:center;"><div class="stat-label">GC</div>${scoreTile(s.goalsConceded, true, false, false)}</div>` : ""}
-          ${isStatVisibleForPosition(p.position, "defcon") ? `<div style="text-align:center;"><div class="stat-label">DC</div>${scoreTile(s.defcon, true, false, false)}</div>` : ""}
-          ${isStatVisibleForPosition(p.position, "bonusPoints") ? `<div style="text-align:center;"><div class="stat-label">BON</div>${scoreTile(s.bonusPoints, true, false, false)}</div>` : ""}
-        </div>
-      </div>
-    `;
+      <tr style="cursor:pointer;" data-action="show-player-points-modal" data-player-id="${p.id}">
+        <td style="${stickyBase}${cellStyle}text-align:left;min-width:150px;padding-left:12px;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            ${renderPlayerPhotoImg(p, 28) || `<span style="width:28px;"></span>`}
+            <div style="min-width:0;">
+              <div style="font-weight:700;font-size:13.5px;white-space:nowrap;">${p.injured ? "🚩 " : ""}${p.international ? "✈️ " : ""}${esc(p.name)}</div>
+              <div class="muted" style="margin:0;font-size:11px;white-space:nowrap;">${p.position ? `<span style="font-weight:700;">${p.position}</span> · ` : ""}${esc(p.club || "")}</div>
+            </div>
+          </div>
+        </td>
+        ${cells}
+      </tr>`;
   }).join("");
-  return `<div class="list-card">${rows}</div>`;
+  const head = `
+    <tr>
+      <th style="${stickyBase}padding:8px 12px;text-align:left;font-size:10.5px;letter-spacing:0.06em;color:var(--muted);">PLAYER</th>
+      ${cols.map(([, l]) => `<th style="padding:8px 6px;text-align:center;font-size:10.5px;letter-spacing:0.06em;color:var(--muted);">${l}</th>`).join("")}
+    </tr>`;
+  const totalRow = `
+    <tr>
+      <td style="${stickyBase}${cellStyle}text-align:left;padding-left:12px;font-weight:800;border-top:2px solid var(--line);">Team total</td>
+      ${cols.map(([k]) => `<td style="${cellStyle}font-weight:800;border-top:2px solid var(--line);">${totals[k]}</td>`).join("")}
+    </tr>`;
+  return `
+    <div class="list-card" style="overflow-x:auto;-webkit-overflow-scrolling:touch;">
+      <table style="border-collapse:separate;border-spacing:0;width:100%;">
+        <thead>${head}</thead>
+        <tbody>${rows}${totalRow}</tbody>
+      </table>
+    </div>
+    <div class="muted" style="margin:6px 4px 0;font-size:11.5px;">Swipe sideways for more stats. MP minutes, G goals, A assists, CS clean sheets, GC goals conceded, YC/RC cards, SV saves, DC DEFCON, BON bonus.</div>`;
 }
 
 function renderRosterCard(seasonTotals) {
