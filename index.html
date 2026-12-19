@@ -258,7 +258,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "219"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "220"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -3013,6 +3013,35 @@ function renderPitchCard(p, week) {
   `;
 }
 
+// Key + club-by-club chart + plain-English explanation of how the difficulty colours are worked out.
+function renderDifficultyExplainer() {
+  const labels = { 1: "Easiest", 2: "Easy", 3: "Average", 4: "Tough", 5: "Hardest" };
+  const fm = getFormDifficulty();
+  const clubs = [...new Set((data.fixtures || []).flatMap((f) => [f.homeClub, f.awayClub]))].filter(Boolean);
+  const rated = clubs.map((c) => ({ club: c, rating: getClubDifficulty(c), manual: !!(data.clubDifficultyByClub || {})[c] })).filter((x) => x.rating);
+  const textOn = (n) => (n === 2 || n === 3 ? "#1a1a1a" : "#fff");
+  const textCol = (n) => `color:${textOn(n)};`;
+  const anyForm = Object.keys(fm).length;
+  return `
+    <div style="padding:0 16px 18px;">
+      <div class="group-label">Fixture difficulty</div>
+      <div style="display:flex;gap:4px;margin:6px 0 12px;">
+        ${[1, 2, 3, 4, 5].map((n) => `<div style="flex:1;text-align:center;border-radius:6px;padding:6px 2px;background:${DIFFICULTY_COLORS[n]};${textCol(n)}font-size:11px;font-weight:700;line-height:1.25;">${n}<br><span style="font-weight:600;">${labels[n]}</span></div>`).join("")}
+      </div>
+      ${rated.length ? [5, 4, 3, 2, 1].map((n) => {
+        const list = rated.filter((x) => x.rating === n).sort((a, b) => a.club.localeCompare(b.club));
+        if (!list.length) return "";
+        return `<div style="display:flex;gap:8px;align-items:flex-start;margin-bottom:6px;">
+          <span style="flex-shrink:0;width:22px;height:22px;border-radius:5px;background:${DIFFICULTY_COLORS[n]};${textCol(n)}font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center;">${n}</span>
+          <span style="font-size:12.5px;line-height:1.7;">${list.map((x) => `${esc(x.club)}${x.manual ? " ✎" : ""}`).join(" · ")}</span>
+        </div>`;
+      }).join("") : ""}
+      <div class="muted" style="margin:10px 0 0;font-size:12px;line-height:1.55;">
+        The coloured box under each player shows his next opponent and how hard they are to face: the higher the number, the tougher the game. ${anyForm ? `Each club is scored from the real results in this league: <strong>points per game</strong> across the season and, counting more heavily, their <strong>last 6 games</strong>, plus <strong>goal difference</strong>. The 20 clubs are then ranked and split into five equal bands, so about four clubs sit in each. Ratings move automatically as results come in.` : `Ratings come from a baseline until clubs have played enough games (4) to be rated on real results; after that they update automatically as results come in.`} A club marked ✎ has been set by hand. Grey means no rating yet.
+      </div>
+    </div>`;
+}
+
 function renderPitchView(team) {
   const formation = team.formation || "442";
   const counts = FORMATIONS[formation];
@@ -3057,6 +3086,7 @@ function renderPitchView(team) {
         ${rows.map((cards) => `<div class="pitch-row">${cards.map((p) => renderPitchCard(p, pitchViewWeek)).join("")}</div>`).join("")}
       </div>
     </div>
+    ${renderDifficultyExplainer()}
   `;
 }
 
