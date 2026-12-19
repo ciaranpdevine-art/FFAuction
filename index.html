@@ -256,7 +256,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "202"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "203"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -1063,6 +1063,16 @@ function getWindowStartWeek() {
   const latest = wins.filter((w) => ids.has(w.id)).pop();
   const pool = latest ? log.filter((t) => t.windowId === latest.id) : log;
   return Math.min(...pool.map((t) => t.week));
+}
+// Players sold in the most recent transfer window (this group): playerId -> the team that sold him.
+function getRecentlySold(groupId) {
+  const teams = groupTeams(data, groupId);
+  const log = (data.transferLog || []).filter((t) => t.type === "sold" && teams.some((tm) => tm.id === t.teamId));
+  const ids = new Set(log.map((t) => t.windowId));
+  const latest = (data.transferWindows || []).filter((w) => ids.has(w.id)).pop();
+  const map = {};
+  log.filter((t) => !latest || t.windowId === latest.id).forEach((t) => { map[t.playerId] = teams.find((tm) => tm.id === t.teamId); });
+  return map;
 }
 function playerListFrom() { return playerListPeriod === "window" ? getWindowStartWeek() : 1; }
 
@@ -2432,6 +2442,7 @@ function buildTopPerformersDashboard(groupId, filterMode) {
     const owner = findOwningTeam(data, p.id, groupId);
     if (filterMode === "available") return !owner;
     if (filterMode === "unavailable") return !!owner;
+    if (filterMode === "sold") return !!getRecentlySold(groupId)[p.id];
     return true; // all
   });
   const withStats = players.map((p) => ({ player: p, stats: getPlayerSeasonStats(p.id, playerListFrom()), points: getPlayerSeasonPoints(p.id, playerListFrom()) }));
@@ -2491,14 +2502,16 @@ function renderPlayerList() {
   const periodBar = `
     <div class="week-bar" data-scroll-id="player-period">
       <button class="week-chip ${playerListPeriod === "season" ? "active" : ""}" data-action="set-player-period" data-period="season">Whole season</button>
-      <button class="week-chip ${playerListPeriod === "window" ? "active" : ""}" data-action="set-player-period" data-period="window">Since transfer window (GW${getWindowStartWeek()}+)</button>
+      <button class="week-chip ${playerListPeriod === "window" ? "active" : ""}" data-action="set-player-period" data-period="window">Since window (GW${getWindowStartWeek()}+)</button>
     </div>
   `;
   const filters = [
     ["all", "All"],
     ["available", "Available"],
     ["unavailable", "Unavailable"],
+    ["sold", "Sold"],
   ];
+  const soldMap = getRecentlySold(activeGroupId);
   const filterBar = `
     <div class="week-bar" data-scroll-id="player-filter">
       ${filters.map(([key, label]) => `<button class="week-chip ${playerListFilter === key ? "active" : ""}" data-action="set-player-filter" data-filter="${key}">${label}</button>`).join("")}
@@ -2532,6 +2545,7 @@ function renderPlayerList() {
     const owner = findOwningTeam(data, p.id, activeGroupId);
     if (playerListFilter === "available" && owner) return false;
     if (playerListFilter === "unavailable" && !owner) return false;
+    if (playerListFilter === "sold" && !soldMap[p.id]) return false;
     if (playerPositionFilter !== "ALL" && p.position !== playerPositionFilter) return false;
     if (playerSearchQuery && !p.name.toLowerCase().includes(playerSearchQuery.toLowerCase())) return false;
     if (playerClubSearchQuery && !(p.club || "").toLowerCase().includes(playerClubSearchQuery.toLowerCase())) return false;
@@ -2542,7 +2556,7 @@ function renderPlayerList() {
     return renderTopPerformersDashboard(activeGroupId, playerListFilter) + `<div style="margin-bottom:16px;">
       <button class="btn-primary" data-action="open-compare-modal" style="width:100%;">⚖️ Compare Players</button>
     </div>
-    ` + periodBar + filterBar + positionFilterBar + searchBar + statFilterBar + `<div class="muted">No players match this filter.</div>`;
+    ` + periodBar + filterBar + positionFilterBar + searchBar + statFilterBar + `<div class="muted">${playerListFilter === "sold" ? "No players were sold in the last transfer window." : "No players match this filter."}</div>`;
   }
 
   const statLabel = PLAYER_LIST_STAT_SHORT_LABELS[playerListStatFilter];
@@ -2567,7 +2581,9 @@ function renderPlayerList() {
         <div style="display:flex;align-items:center;gap:10px;flex-shrink:0;">
           ${ptsContribution !== null ? `<span class="muted" style="margin:0;font-size:12px;">${ptsContribution >= 0 ? "+" : ""}${ptsContribution} pts</span>` : ""}
           <div style="text-align:center;"><div class="stat-label">${statLabel}</div>${scoreTile(val !== null ? val : "–", true, false, false)}</div>
-          ${owner
+          ${playerListFilter === "sold" && soldMap[p.id]
+            ? `<span title="Sold by ${esc(soldMap[p.id].name)}" style="display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:#fff;color:var(--pitch);border:1.5px solid var(--pitch);font-size:10.5px;font-weight:700;flex-shrink:0;">${esc(getInitials(soldMap[p.id].name))}</span>`
+            : owner
             ? `<span title="${esc(owner.name)}" style="display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--pitch);color:var(--chalk);font-size:10.5px;font-weight:700;flex-shrink:0;">${esc(getInitials(owner.name))}</span>`
             : `<span style="width:26px;flex-shrink:0;"></span>`}
         </div>
