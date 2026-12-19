@@ -256,7 +256,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "204"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "205"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -379,6 +379,7 @@ let selectedWeek = null; // null = season
 let expandedTeam = null;
 let selectedTeamId = null;
 let selectedSquadTeamId = null;
+let teamListSort = "position"; // position | points | since | form | cost
 let playerListPeriod = "season"; // season | window (points and stats from the latest transfer window onwards)
 let playerListFilter = "all"; // all | available | unavailable
 let playerPositionFilter = "ALL"; // ALL | GK | DEF | MID | FWD
@@ -2967,22 +2968,38 @@ function renderRosterCard(seasonTotals) {
         data.players.forEach((pp) => Object.keys(data.scores[pp.id] || {}).forEach((w) => { if ((data.scores[pp.id] || {})[w] !== undefined) lastWk = Math.max(lastWk, Number(w)); }));
         const winFrom = getWindowStartWeek();
         const showSince = winFrom > 1 && lastWk >= winFrom;
-        return sortRoster(team.roster).map((p) => {
+        const spells = getAllOwnershipEntries(data).filter((o) => o.teamId === team.id && o.toWeek === null);
+        const formPts = (p) => { let t = 0; for (let w = Math.max(1, lastWk - 4); w <= lastWk; w++) t += (data.scores[p.id] || {})[w] || 0; return t; };
+        let ordered = sortRoster(team.roster);
+        if (teamListSort === "points") ordered = team.roster.slice().sort((a, b) => b.points - a.points);
+        else if (teamListSort === "since") ordered = team.roster.slice().sort((a, b) => getPlayerSeasonPoints(b.id, winFrom) - getPlayerSeasonPoints(a.id, winFrom));
+        else if (teamListSort === "form") ordered = team.roster.slice().sort((a, b) => formPts(b) - formPts(a));
+        else if (teamListSort === "cost") ordered = team.roster.slice().sort((a, b) => (b.cost || 0) - (a.cost || 0));
+        const sortBar = `
+        <div class="add-row" style="padding:10px 16px 6px;margin:0;">
+          <label class="label">Sort by</label>
+          <select class="select" id="team-list-sort-select" style="width:auto;">
+            ${[["position", "Position"], ["points", "Season points"], ["since", `Since GW${winFrom}`], ["form", "Form (last 5)"], ["cost", "Cost"]].map(([k, l]) => `<option value="${k}" ${teamListSort === k ? "selected" : ""}>${l}</option>`).join("")}
+          </select>
+        </div>`;
+        return sortBar + ordered.map((p) => {
+          const spell = spells.find((o) => o.playerId === p.id);
+          const signedWk = spell && spell.fromWeek > 1 ? spell.fromWeek : null;
           const sc = data.scores[p.id] || {};
           const since = getPlayerSeasonPoints(p.id, winFrom);
           const form = [];
           for (let w = Math.max(1, lastWk - 4); w <= lastWk; w++) form.push(sc[w]);
           const chip = (v) => `<span style="display:inline-block;min-width:22px;text-align:center;padding:1px 4px;border-radius:5px;font-size:11px;font-weight:700;background:${v === undefined ? "transparent" : v >= 8 ? "#cfe8d5" : v <= 1 ? "#f3d9d6" : "#efe9d8"};color:${v === undefined ? "var(--muted)" : "var(--ink)"};">${v === undefined ? "–" : v}</span>`;
           return `
-        <div class="roster-player-row" style="cursor:pointer;gap:10px;" data-action="show-player-points-modal" data-player-id="${p.id}">
-          ${renderPlayerPhotoImg(p, 44)}
+        <div class="roster-player-row" style="cursor:pointer;gap:10px;grid-template-columns:44px minmax(0,1fr) 64px;" data-action="show-player-points-modal" data-player-id="${p.id}">
+          ${renderPlayerPhotoImg(p, 44) || "<span></span>"}
           <span class="roster-player-info">
             <span class="roster-player-name">${p.position ? `<span class="pos-badge">${p.position}</span>` : ""}${p.injured ? `<span title="Injured">🚩</span> ` : ""}${p.international ? `<span title="International duty">✈️</span> ` : ""}${p.customTag ? `<span>${esc(p.customTag)}</span> ` : ""}${esc(p.name)}</span>
-            <span class="club-line"><span class="club-name">${esc(p.club || "")}</span> <span class="muted" style="margin:0;font-size:11.5px;">· ${fmtCost(p.cost || 0)}</span></span>
-            ${lastWk ? `<span style="display:flex;gap:3px;align-items:center;margin-top:3px;">${form.map(chip).join("")}${showSince ? `<span class="muted" style="margin:0 0 0 6px;font-size:11.5px;white-space:nowrap;">since GW${winFrom}: <strong style="color:var(--ink);">${since}</strong></span>` : ""}</span>` : ""}
+            <span class="club-line"><span class="club-name">${esc(p.club || "")}</span> <span class="muted" style="margin:0;font-size:11.5px;">· ${fmtCost(p.cost || 0)}</span>${signedWk ? ` <span style="margin:0 0 0 2px;font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:999px;background:#dcebd9;color:var(--pitch);white-space:nowrap;">Signed GW${signedWk}</span>` : ""}</span>
+            ${lastWk ? `<span style="display:flex;gap:3px;align-items:center;margin-top:3px;">${form.map(chip).join("")}</span>${showSince ? `<span class="muted" style="margin:3px 0 0;font-size:11.5px;">Since GW${winFrom}: <strong style="color:var(--ink);">${since}</strong> pts</span>` : ""}` : ""}
           </span>
           <div style="text-align:center;">
-            <div class="stat-label">Season pts</div>
+            <div class="stat-label">Season<br>pts</div>
             ${scoreTile(p.points, true, false, !!pulseIds[p.id])}
           </div>
         </div>`;
@@ -4546,6 +4563,8 @@ function bindEvents() {
     adminPlayerSearchQuery = e.target.value;
     render();
   });
+  const teamListSortSelect = document.getElementById("team-list-sort-select");
+  if (teamListSortSelect) teamListSortSelect.addEventListener("change", (e) => { teamListSort = e.target.value; render(); });
   const playerListStatSelect = document.getElementById("player-list-stat-select");
   if (playerListStatSelect) playerListStatSelect.addEventListener("change", (e) => {
     playerListStatFilter = e.target.value;
