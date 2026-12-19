@@ -99,10 +99,12 @@
   .modal-week-row { display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; border-bottom: 1px solid var(--line); font-size: 14px; }
   .modal-week-row:last-child { border-bottom: none; }
   .list-group-head { padding: 10px 16px; font-size: 11px; letter-spacing: 0.08em; font-weight: 700; color: var(--muted); text-transform: uppercase; background: #F4EFE4; }
-  .fixture-row { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; border-top: 1px solid var(--line); font-size: 14px; gap: 10px; }
-  .fixture-team { display: flex; align-items: center; gap: 8px; flex: 1; font-weight: 600; }
+  .fixture-row { display: grid; grid-template-columns: minmax(0,1fr) 76px minmax(0,1fr); align-items: center; padding: 14px 16px; border-top: 1px solid var(--line); font-size: 14px; gap: 10px; }
+  .fixture-team { display: flex; align-items: center; gap: 8px; min-width: 0; font-weight: 600; }
+  .fixture-team > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fixture-team > img { width: 26px; height: 26px; }
   .fixture-team.away { justify-content: flex-end; text-align: right; }
-  .fixture-score { font-family: 'IBM Plex Mono', monospace; font-weight: 700; color: var(--ink); background: #F4EFE4; border-radius: 6px; padding: 4px 10px; font-size: 14px; min-width: 52px; text-align: center; }
+  .fixture-score { font-family: 'IBM Plex Mono', monospace; font-weight: 700; color: var(--ink); background: #F4EFE4; border-radius: 6px; padding: 4px 10px; font-size: 14px; width: 76px; box-sizing: border-box; text-align: center; white-space: nowrap; }
   .transfer-row { padding: 14px 16px; border-top: 1px solid var(--line); font-size: 14px; }
   .transfer-week { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 3px; }
   .prizes-text { white-space: pre-wrap; font-size: 15px; line-height: 1.7; color: var(--ink); }
@@ -256,7 +258,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "211"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "212"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
