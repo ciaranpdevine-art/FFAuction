@@ -258,7 +258,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "227"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "228"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -3751,7 +3751,7 @@ function getAvailability(p) {
   const info = AVAIL_INFO[a.status] || (a.chance !== null && a.chance !== undefined && a.chance < 100 ? AVAIL_INFO.d : null);
   if (!info) return null;
   const text = (a.news || "").trim() || (a.chance !== null && a.chance !== undefined ? `${a.chance}% chance of playing` : info[1]);
-  return { icon: info[0], label: info[1], text, chance: a.chance };
+  return { icon: info[0], label: info[1], text, chance: a.chance, status: a.status };
 }
 // ---- Yellow-card ban warning ----
 // Bans: 5 yellows by a club's 19th league game = 1 match, 10 by the 32nd = 2, 15 by the 38th = 3.
