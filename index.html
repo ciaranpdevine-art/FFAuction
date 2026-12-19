@@ -258,7 +258,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "217"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "218"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -2728,8 +2728,9 @@ function renderPlayerList() {
 }
 
 const DIFFICULTY_COLORS = { 1: "#1B5E20", 2: "#8BC34A", 3: "#F5A623", 4: "#EF5350", 5: "#B71C1C" };
+// A rating set by hand in Admin wins; otherwise the automatic one the sync works out from club Elo.
 function getClubDifficulty(club) {
-  return (data.clubDifficultyByClub || {})[club] || null;
+  return (data.clubDifficultyByClub || {})[club] || (data.clubDifficultyAuto || {})[club] || null;
 }
 function renderDifficultyDot(opponentClub) {
   const rating = getClubDifficulty(opponentClub);
@@ -4249,14 +4250,17 @@ function renderFixturesAdmin(weekOptions) {
 
     <div class="card">
       <h2 class="card-title">Club difficulty</h2>
-      <p class="muted">Rate each real club 1 (easiest) to 5 (hardest) to face. This shows as a small coloured dot next to a player's points in List View and Pitch View, based on their next opponent's rating — the public Fixtures tab itself is unaffected. Change any rating any time.</p>
+      <p class="muted">Ratings now update <strong>automatically</strong> from each club's Elo rating (1 easiest to 5 hardest to face), refreshed by the sync, so they follow form. Tap a number to override a club by hand — the overridden rating is outlined in solid colour. Tap it again to hand that club back to Auto. Used for the fixture colour on the Pitch View.</p>
       ${knownClubs.map((club) => {
-        const current = getClubDifficulty(club);
+        const manual = (data.clubDifficultyByClub || {})[club] || null;
+        const auto = (data.clubDifficultyAuto || {})[club] || null;
+        const current = manual || auto;
+        const elo = (data.clubElo || {})[club];
         return `
         <div class="manage-row">
-          <span>${esc(club)}</span>
+          <span>${esc(club)} <span class="muted" style="margin:0;font-size:11px;">${manual ? "manual" : auto ? `auto${elo ? " · Elo " + elo : ""}` : "not set"}</span></span>
           <div style="display:flex;gap:4px;">
-            ${[1, 2, 3, 4, 5].map((n) => `<button class="icon-btn" data-action="set-club-difficulty" data-club="${esc(club)}" data-rating="${n}" style="background:${current === n ? DIFFICULTY_COLORS[n] : "transparent"};border-color:${DIFFICULTY_COLORS[n]};color:${current === n ? "#fff" : "inherit"};">${n}</button>`).join("")}
+            ${[1, 2, 3, 4, 5].map((n) => `<button class="icon-btn" data-action="set-club-difficulty" data-club="${esc(club)}" data-rating="${n}" style="background:${manual === n ? DIFFICULTY_COLORS[n] : auto === n && !manual ? DIFFICULTY_COLORS[n] + "55" : "transparent"};border-color:${DIFFICULTY_COLORS[n]};color:${manual === n ? "#fff" : "inherit"};">${n}</button>`).join("")}
           </div>
         </div>
       `;
@@ -5345,9 +5349,9 @@ function handleAction(e) {
   else if (action === "set-club-difficulty") {
     const club = el.dataset.club;
     const rating = Number(el.dataset.rating);
-    const current = getClubDifficulty(club);
+    const current = (data.clubDifficultyByClub || {})[club] || null; // manual only
     const clubDifficultyByClub = { ...(data.clubDifficultyByClub || {}) };
-    if (current === rating) delete clubDifficultyByClub[club]; // tap again to clear
+    if (current === rating) delete clubDifficultyByClub[club]; // tap again to hand the club back to Auto
     else clubDifficultyByClub[club] = rating;
     persist({ ...data, clubDifficultyByClub });
   }

@@ -273,8 +273,31 @@ async function main() {
     const code = teamCodeToString(t.code);
     if (mine && code) clubTeamCodes[mine] = code;
   });
-  const clubCodesChanged = JSON.stringify(clubTeamCodes) !== JSON.stringify(mainData.clubTeamCodes || {});
-  if (clubCodesChanged) console.log(`Club crests: saved team codes for ${Object.keys(clubTeamCodes).length} club(s).`);
+  const clubCodesChangedOnly = JSON.stringify(clubTeamCodes) !== JSON.stringify(mainData.clubTeamCodes || {});
+  if (clubCodesChangedOnly) console.log(`Club crests: saved team codes for ${Object.keys(clubTeamCodes).length} club(s).`);
+
+  // Automatic club difficulty from each club's Elo rating (ClubElo, via the source's teams.csv).
+  // Rank the clubs by Elo and split them into five equal bands: strongest = 5 (hardest to face),
+  // weakest = 1. Elo moves after every result, so this follows form with no manual upkeep. A rating
+  // set by hand in Admin still wins over this (the app checks the manual one first).
+  const eloRows = sourceTeams
+    .map((t) => ({ club: resolvedClubName[t.name], elo: Number(t.elo) }))
+    .filter((x) => x.club && Number.isFinite(x.elo) && x.elo > 0)
+    .sort((a, b) => b.elo - a.elo);
+  const clubElo = {}, clubDifficultyAuto = {};
+  eloRows.forEach((x, i) => {
+    clubElo[x.club] = Math.round(x.elo);
+    clubDifficultyAuto[x.club] = 5 - Math.min(4, Math.floor((i * 5) / eloRows.length));
+  });
+  if (eloRows.length >= 10) {
+    console.log("Club difficulty (from Elo, strongest first):");
+    eloRows.forEach((x) => console.log(`  ${clubDifficultyAuto[x.club]}  ${x.club}  (Elo ${Math.round(x.elo)})`));
+  } else {
+    console.log(`Club difficulty: only ${eloRows.length} club(s) had a usable Elo — leaving the automatic ratings unchanged.`);
+  }
+  const haveElo = eloRows.length >= 10;
+  const difficultyChanged = haveElo && (JSON.stringify(clubDifficultyAuto) !== JSON.stringify(mainData.clubDifficultyAuto || {}) || JSON.stringify(clubElo) !== JSON.stringify(mainData.clubElo || {}));
+  const clubCodesChanged = clubCodesChangedOnly || difficultyChanged;
 
   // Fill in any missing player photo codes (the number the player photos are
   // keyed on) straight from the source, using the External ID match. Only
@@ -495,7 +518,7 @@ async function main() {
   }
 
   if (fixturesUpdated > 0 || photoCodesFilled > 0 || clubCodesChanged) {
-    batch.set(mainRef, { ...mainData, players: updatedPlayers, fixtures, clubTeamCodes });
+    batch.set(mainRef, { ...mainData, players: updatedPlayers, fixtures, clubTeamCodes, ...(haveElo ? { clubElo, clubDifficultyAuto } : {}) });
   }
 
   const nothingToWrite = weeksWritten === 0 && fixturesUpdated === 0 && photoCodesFilled === 0 && !clubCodesChanged;
