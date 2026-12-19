@@ -258,7 +258,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "215"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "216"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -2356,30 +2356,48 @@ function renderFixtureModal() {
       const v = isHome ? x.homeScore : x.awayScore;
       return sum + (v === null || v === undefined || v === "" ? 0 : Number(v));
     }, 0);
-  const evChip = (p, n, suffix) => {
+  // Each stat gets a two-column block like the Premier League match page: home on the left, away on the right.
+  const evItem = (p, n, mode) => {
     const owner = ownerOf(p.id);
-    return `<span style="cursor:pointer;" data-action="show-player-points-modal" data-player-id="${p.id}">${esc(p.name)}${n > 1 ? ` ×${n}` : ""}${suffix || ""}</span>${owner ? ` <span class="muted" style="margin:0;font-size:11px;">(${esc(getInitials(owner.name))})</span>` : ""}`;
+    const label = mode === "bonus" ? ` (${n})` : n > 0 ? ` (${n})` : "";
+    return `<span style="cursor:pointer;" data-action="show-player-points-modal" data-player-id="${p.id}">${esc(p.name)}${label}</span>${owner ? ` <span class="muted" style="margin:0;font-size:10.5px;">· ${esc(getInitials(owner.name))}</span>` : ""}`;
   };
-  const eventsSide = (club) => {
-    const pool = data.players.filter((p) => lc(p.club) === lc(club)).map((p) => ({ p, st: ((data.playerStats || {})[p.id] || {})[week] || {} }));
-    const pick = (key) => pool.filter((x) => (Number(x.st[key]) || 0) > 0).sort((a, b) => (Number(b.st[key]) || 0) - (Number(a.st[key]) || 0));
-    const goals = pick("goals");
-    const poolGoals = goals.reduce((a, x) => a + (Number(x.st.goals) || 0), 0);
-    const other = Math.max(0, clubWeekGoals(club) - poolGoals);
-    const goalParts = goals.map((x) => evChip(x.p, Number(x.st.goals))).concat(other ? [`<span>Other${other > 1 ? ` ×${other}` : ""}</span>`] : []);
-    const line = (icon, label, parts) => `
-      <div style="display:flex;gap:8px;padding:6px 16px;font-size:13.5px;border-top:1px solid var(--line);">
-        <span style="width:22px;flex-shrink:0;">${icon}</span>
-        <span style="flex:1;min-width:0;"><span class="muted" style="margin:0;font-size:11.5px;">${label}</span><br>${parts.length ? parts.join(", ") : `<span class="muted" style="margin:0;">–</span>`}</span>
-      </div>`;
+  const poolFor = (club) => data.players.filter((p) => lc(p.club) === lc(club)).map((p) => ({ p, st: ((data.playerStats || {})[p.id] || {})[week] || {} }));
+  const itemsFor = (club, key, withOther) => {
+    const arr = poolFor(club).filter((x) => (Number(x.st[key]) || 0) > 0).sort((a, b) => (Number(b.st[key]) || 0) - (Number(a.st[key]) || 0));
+    const items = arr.map((x) => evItem(x.p, Number(x.st[key]), key === "bonusPoints" ? "bonus" : ""));
+    if (withOther) {
+      const other = Math.max(0, clubWeekGoals(club) - arr.reduce((acc, x) => acc + (Number(x.st.goals) || 0), 0));
+      if (other) items.push(`<span>Other${other > 1 ? ` (${other})` : ""}</span>`);
+    }
+    return items;
+  };
+  const evSection = (title, key, withOther) => {
+    const left = itemsFor(f.homeClub, key, withOther), right = itemsFor(f.awayClub, key, withOther);
+    if (!left.length && !right.length) return "";
+    const col = (items, align) => `<div style="text-align:${align};min-width:0;">${items.map((h) => `<div style="padding:7px 10px;border-bottom:1px solid var(--line);font-size:13.5px;">${h}</div>`).join("")}</div>`;
     return `
-      <div class="list-group-head">${esc(club)}${doubleWeek(club) ? ` <span class="muted" style="margin:0;font-weight:400;text-transform:none;">(two games this week — covers both)</span>` : ""}</div>
-      ${line("⚽", "Goals", goalParts)}
-      ${line("🅰️", "Assists", pick("assists").map((x) => evChip(x.p, Number(x.st.assists))))}
-      ${line("🟨", "Yellow cards", pick("yellowCards").map((x) => evChip(x.p, Number(x.st.yellowCards))))}
-      ${line("🟥", "Red cards", pick("redCards").map((x) => evChip(x.p, Number(x.st.redCards))))}
-      ${line("⭐", "Bonus points", pick("bonusPoints").map((x) => evChip(x.p, 1, ` (${Number(x.st.bonusPoints)})`)))}`;
+      <div style="margin:0 16px 14px;">
+        <div style="background:var(--pitch);color:#fff;text-align:center;font-weight:700;font-size:13px;padding:7px 8px;border-radius:4px 4px 0 0;">${title}</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-top:none;">
+          ${col(left, "right").replace('<div style="text-align:right;', '<div style="text-align:right;border-right:1px dotted var(--line);')}
+          ${col(right, "left")}
+        </div>
+      </div>`;
   };
+  const eventsBoth = () => `
+    <div style="display:grid;grid-template-columns:1fr 1fr;margin:0 16px 12px;gap:0;">
+      <div style="display:flex;align-items:center;justify-content:flex-end;gap:8px;padding-right:10px;font-weight:700;font-size:13px;">${esc(f.homeClub)}${renderClubCrest(f.homeClub, 22)}</div>
+      <div style="display:flex;align-items:center;gap:8px;padding-left:10px;font-weight:700;font-size:13px;">${renderClubCrest(f.awayClub, 22)}${esc(f.awayClub)}</div>
+    </div>
+    ${doubleWeek(f.homeClub) || doubleWeek(f.awayClub) ? `<div class="muted" style="padding:0 16px 10px;margin:0;font-size:11.5px;">A club here plays twice this week, so its figures cover both games.</div>` : ""}
+    ${evSection("Goals scored", "goals", true)}
+    ${evSection("Assists", "assists")}
+    ${evSection("Yellow cards", "yellowCards")}
+    ${evSection("Red cards", "redCards")}
+    ${evSection("Saves", "saves")}
+    ${evSection("Bonus", "bonusPoints")}
+    ${evSection("Defensive contribution", "defcon")}`;
   const eventsPlayed = hasResult && data.players.some((p) => (lc(p.club) === lc(f.homeClub) || lc(p.club) === lc(f.awayClub)) && (data.scores[p.id] || {})[week] !== undefined);
   const tabBar = `
     <div class="week-bar" style="padding:0 16px 8px;">
@@ -2395,7 +2413,7 @@ function renderFixtureModal() {
         </div>
         <div class="muted" style="padding:0 16px 8px;margin:0;font-size:12px;">Week ${week}${f.date ? " · " + esc(fmtFixtureDate(f.date)) : ""} · ${hasResult ? "Points each manager's players earned" : "Manager players in this game"}</div>
         ${tabBar}
-        ${fixtureModalTab === "events" ? (eventsPlayed ? `${eventsSide(f.homeClub)}${eventsSide(f.awayClub)}<div class="muted" style="padding:8px 16px 12px;margin:0;font-size:11.5px;">Other is any goal by a player outside our pool, or an own goal. Initials show which manager owns the player.</div>` : `<div class="muted" style="padding:14px 16px;margin:0;">Match events appear once the game has been played and the points are in.</div>`) : `
+        ${fixtureModalTab === "events" ? (eventsPlayed ? `${eventsBoth()}<div class="muted" style="padding:0 16px 12px;margin:0;font-size:11.5px;">Other is a goal by a player outside our pool, or an own goal. Initials show which manager owns the player. Defensive contribution is partly estimated.</div>` : `<div class="muted" style="padding:14px 16px;margin:0;">Match events appear once the game has been played and the points are in.</div>`) : `
         ${side(f.homeClub, home)}
         ${side(f.awayClub, away)}`}
         ${fixtureModalTab === "points" && managerTotals.length ? `
