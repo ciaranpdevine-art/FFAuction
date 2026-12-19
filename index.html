@@ -258,7 +258,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "221"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "222"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -3014,8 +3014,29 @@ function renderPitchCard(p, week) {
   `;
 }
 
+// Average difficulty of a squad's games in a gameweek: every fixture each player's club has that week
+// (double gameweeks count twice), each opponent rated as at the start of that week. Players with no game are skipped.
+function getTeamDifficulty(roster, week) {
+  const lc = (v) => String(v || "").toLowerCase();
+  const ratings = [];
+  roster.forEach((p) => {
+    (data.fixtures || []).filter((f) => Number(f.week) === week && (lc(f.homeClub) === lc(p.club) || lc(f.awayClub) === lc(p.club))).forEach((f) => {
+      const opp = lc(f.homeClub) === lc(p.club) ? f.awayClub : f.homeClub;
+      const r = getClubDifficulty(opp, week);
+      if (r) ratings.push(r);
+    });
+  });
+  if (!ratings.length) return null;
+  const avg = ratings.reduce((a, b) => a + b, 0) / ratings.length;
+  return { avg, games: ratings.length, players: roster.length };
+}
+function difficultyPill(avg, label) {
+  const n = Math.max(1, Math.min(5, Math.round(avg)));
+  return `<span style="display:inline-block;background:${DIFFICULTY_COLORS[n]};color:${n === 2 || n === 3 ? "#1a1a1a" : "#fff"};font-weight:800;border-radius:6px;padding:3px 8px;font-size:12px;">${label}${avg.toFixed(1)}</span>`;
+}
+
 // Key + club-by-club chart + plain-English explanation of how the difficulty colours are worked out.
-function renderDifficultyExplainer(week) {
+function renderDifficultyExplainer(week, roster) {
   const labels = { 1: "Easiest", 2: "Easy", 3: "Average", 4: "Tough", 5: "Hardest" };
   const fm = getFormDifficulty(week);
   const clubs = [...new Set((data.fixtures || []).flatMap((f) => [f.homeClub, f.awayClub]))].filter(Boolean);
@@ -3026,6 +3047,15 @@ function renderDifficultyExplainer(week) {
   return `
     <div style="padding:0 16px 18px;">
       <div class="group-label">Fixture difficulty · as at the start of Week ${week}</div>
+      ${(() => {
+        const wk = [];
+        for (let w = week; w < week + 5 && w <= FIXTURE_WEEKS; w++) { const d = getTeamDifficulty(roster, w); if (d) wk.push([w, d]); }
+        if (!wk.length) return "";
+        return `<div class="muted" style="margin:6px 0 6px;font-size:12px;">Your squad's average difficulty, next ${wk.length} week${wk.length === 1 ? "" : "s"} (1 easiest, 5 hardest)</div>
+        <div style="display:flex;gap:6px;margin-bottom:14px;">
+          ${wk.map(([w, d]) => `<div style="flex:1;text-align:center;"><div class="muted" style="margin:0 0 3px;font-size:11px;">GW${w}</div>${difficultyPill(d.avg, "")}<div class="muted" style="margin:3px 0 0;font-size:10.5px;">${d.games} game${d.games === 1 ? "" : "s"}</div></div>`).join("")}
+        </div>`;
+      })()}
       <div style="display:flex;gap:4px;margin:6px 0 12px;">
         ${[1, 2, 3, 4, 5].map((n) => `<div style="flex:1;text-align:center;border-radius:6px;padding:6px 2px;background:${DIFFICULTY_COLORS[n]};${textCol(n)}font-size:11px;font-weight:700;line-height:1.25;">${n}<br><span style="font-weight:600;">${labels[n]}</span></div>`).join("")}
       </div>
@@ -3038,7 +3068,7 @@ function renderDifficultyExplainer(week) {
         </div>`;
       }).join("") : ""}
       <div class="muted" style="margin:10px 0 0;font-size:12px;line-height:1.55;">
-        The coloured box under each player shows his next opponent and how hard they are to face: the higher the number, the tougher the game. ${anyForm ? `Each club is scored from the real results in this league: <strong>points per game</strong> across the season and, counting more heavily, their <strong>last 6 games</strong>, plus <strong>goal difference</strong>. The 20 clubs are then ranked and split into five equal bands, so about four clubs sit in each. Each week uses only the results played <em>before</em> it, so going back to an earlier week shows how hard the opponents looked at that time.` : `Ratings come from a baseline until clubs have played enough games (4) to be rated on real results; after that they update automatically as results come in.`} A club marked ✎ has been set by hand. Grey means no rating yet.
+        The coloured box under each player shows his next opponent and how hard they are to face: the higher the number, the tougher the game. The <strong>Diff</strong> badge on the pitch and the week strip above are the average of all your players' games that week. ${anyForm ? `Each club is scored from the real results in this league: <strong>points per game</strong> across the season and, counting more heavily, their <strong>last 6 games</strong>, plus <strong>goal difference</strong>. The 20 clubs are then ranked and split into five equal bands, so about four clubs sit in each. Each week uses only the results played <em>before</em> it, so going back to an earlier week shows how hard the opponents looked at that time.` : `Ratings come from a baseline until clubs have played enough games (4) to be rated on real results; after that they update automatically as results come in.`} A club marked ✎ has been set by hand. Grey means no rating yet.
       </div>
     </div>`;
 }
@@ -3084,10 +3114,11 @@ function renderPitchView(team) {
       <div class="pitch-wrap">
         <span class="pitch-box top"></span><span class="pitch-box six top"></span><span class="pitch-box bottom"></span><span class="pitch-box six bottom"></span>
         <div style="position:absolute;top:8px;left:8px;z-index:2;background:rgba(255,255,255,0.94);color:var(--pitch);font-family:'IBM Plex Mono', monospace;font-weight:700;font-size:12px;border-radius:999px;padding:3px 10px;box-shadow:0 1px 3px rgba(0,0,0,0.25);">Wk ${pitchViewWeek} · ${weeklyTotal} pts</div>
+        ${(() => { const d = getTeamDifficulty(rosterForPitch, pitchViewWeek); return d ? `<div style="position:absolute;top:8px;right:8px;z-index:2;box-shadow:0 1px 3px rgba(0,0,0,0.25);border-radius:6px;" title="Average difficulty of this squad's games">${difficultyPill(d.avg, "Diff ")}</div>` : ""; })()}
         ${rows.map((cards) => `<div class="pitch-row">${cards.map((p) => renderPitchCard(p, pitchViewWeek)).join("")}</div>`).join("")}
       </div>
     </div>
-    ${renderDifficultyExplainer(pitchViewWeek)}
+    ${renderDifficultyExplainer(pitchViewWeek, rosterForPitch)}
   `;
 }
 
