@@ -256,7 +256,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "207"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "208"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -2898,6 +2898,22 @@ function renderPitchView(team) {
   `;
 }
 
+// A player's stats summed over only the gameweeks this manager has owned him in his current spell (matches the points column).
+function getOwnedPlayerStats(teamId, playerId) {
+  const totals = { minutes: 0, goals: 0, assists: 0, cleanSheets: 0, yellowCards: 0, redCards: 0, saves: 0, goalsConceded: 0, defcon: 0, bonusPoints: 0 };
+  const weeks = ((data.playerStats || {})[playerId]) || {};
+  getAllOwnershipEntries(data).filter((o) => o.teamId === teamId && o.playerId === playerId && o.toWeek === null).forEach((o) => {
+    const from = Math.max(1, o.fromWeek);
+    const to = o.toWeek === null ? data.totalWeeks : Math.min(data.totalWeeks, o.toWeek);
+    for (let w = from; w <= to; w++) {
+      const st = weeks[w];
+      if (!st) continue;
+      Object.keys(totals).forEach((k) => { totals[k] += Number(st[k]) || 0; });
+    }
+  });
+  return totals;
+}
+
 function renderTeamStatsView(team) {
   const cols = [
     ["points", "PTS"], ["minutes", "MP"], ["goals", "G"], ["assists", "A"], ["cleanSheets", "CS"], ["goalsConceded", "GC"],
@@ -2909,7 +2925,7 @@ function renderTeamStatsView(team) {
   const cellStyle = "padding:8px 6px;text-align:center;font-size:13.5px;min-width:38px;border-top:1px solid var(--line);";
   const stickyBase = "position:sticky;left:0;z-index:1;background:#fff;";
   const rows = roster.map((p) => {
-    const st = getPlayerSeasonStats(p.id);
+    const st = getOwnedPlayerStats(team.id, p.id);
     const cells = cols.map(([k]) => {
       if (k !== "points" && !isStatVisibleForPosition(p.position, k)) return `<td style="${cellStyle}color:var(--muted);">–</td>`;
       const v = k === "points" ? p.points : st[k];
@@ -2947,7 +2963,7 @@ function renderTeamStatsView(team) {
         <tbody>${rows}${totalRow}</tbody>
       </table>
     </div>
-    <div class="muted" style="margin:6px 4px 0;font-size:11.5px;">Swipe sideways for more stats. MP minutes, G goals, A assists, CS clean sheets, GC goals conceded, YC/RC cards, SV saves, DC DEFCON, BON bonus.</div>`;
+    <div class="muted" style="margin:6px 4px 0;font-size:11.5px;">Counts only the gameweeks you owned each player. Swipe sideways for more stats. MP minutes, G goals, A assists, CS clean sheets, GC goals conceded, YC/RC cards, SV saves, DC DEFCON, BON bonus.</div>`;
 }
 
 function renderRosterCard(seasonTotals) {
