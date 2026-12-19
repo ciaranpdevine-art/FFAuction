@@ -256,7 +256,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "201"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "202"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -398,6 +398,7 @@ let weekPicker = null; // {id, current, weeks, action, season}
 const weekNavConfigs = {};
 let playerPhotoModalId = null;
 let compareModalOpen = false;
+let comparePeriod = "season"; // season | window
 let compareAId = null;
 let compareBId = null;
 let adminPlayerSearchQuery = "";
@@ -2120,9 +2121,10 @@ function renderComparePlayersModal() {
 
   const cellFor = (p, key, visKey) => {
     if (!p) return "–";
-    if (key === "points") return getPlayerSeasonPoints(p.id);
+    const from = comparePeriod === "window" ? getWindowStartWeek() : 1;
+    if (key === "points") return getPlayerSeasonPoints(p.id, from);
     if (visKey && !isStatVisibleForPosition(p.position, visKey)) return "–";
-    const stats = getPlayerSeasonStats(p.id);
+    const stats = getPlayerSeasonStats(p.id, from);
     return stats[key] !== undefined ? stats[key] : "–";
   };
 
@@ -2147,6 +2149,10 @@ function renderComparePlayersModal() {
           <button class="modal-close-btn" data-action="close-compare-modal">✕</button>
         </div>
         <div style="padding:14px 18px 0;">
+          <div class="week-bar" data-scroll-id="compare-period" style="margin-bottom:10px;">
+            <button class="week-chip ${comparePeriod === "season" ? "active" : ""}" data-action="set-compare-period" data-period="season">Whole season</button>
+            <button class="week-chip ${comparePeriod === "window" ? "active" : ""}" data-action="set-compare-period" data-period="window">Since window (GW${getWindowStartWeek()}+)</button>
+          </div>
           <input class="input" id="compare-player-a-input" list="compare-player-datalist" placeholder="Search player A…" value="${playerA ? esc(formatPlayerOption(playerA)) : ""}" style="margin-bottom:8px;" />
           <input class="input" id="compare-player-b-input" list="compare-player-datalist" placeholder="Search player B…" value="${playerB ? esc(formatPlayerOption(playerB)) : ""}" />
           <datalist id="compare-player-datalist">
@@ -2166,7 +2172,7 @@ function renderComparePlayersModal() {
               <span style="flex:1;text-align:center;">${cellFor(playerB, key, visKey)}</span>
             </div>
           `).join("")}
-        ` : `<p class="muted" style="padding:16px 18px;text-align:center;">Pick two players above to compare their season stats side by side.</p>`}
+        ` : `<p class="muted" style="padding:16px 18px;text-align:center;">Pick two players above to compare their stats side by side.</p>`}
       </div>
     </div>
   `;
@@ -4696,6 +4702,7 @@ function handleAction(e) {
   }
   else if (action === "select-pitch-week") { pitchViewWeek = Number(el.dataset.week); render(); }
   else if (action === "select-transfers-team") { selectedTransfersViewTeamId = el.dataset.teamId; render(); }
+  else if (action === "set-compare-period") { comparePeriod = el.dataset.period; render(); }
   else if (action === "set-player-period") { playerListPeriod = el.dataset.period; render(); }
   else if (action === "set-player-filter") { playerListFilter = el.dataset.filter; render(); }
   else if (action === "set-player-position-filter") { playerPositionFilter = el.dataset.position; render(); }
