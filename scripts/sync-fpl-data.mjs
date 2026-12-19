@@ -266,6 +266,16 @@ async function main() {
     renamed.forEach(([src, app]) => console.log(`  - "${src}" (source) → "${app}" (yours)`));
   }
 
+  // Save each club's FPL team code (keyed by YOUR spelling of the club) so the app can show club crests.
+  const clubTeamCodes = { ...(mainData.clubTeamCodes || {}) };
+  sourceTeams.forEach((t) => {
+    const mine = resolvedClubName[t.name];
+    const code = teamCodeToString(t.code);
+    if (mine && code) clubTeamCodes[mine] = code;
+  });
+  const clubCodesChanged = JSON.stringify(clubTeamCodes) !== JSON.stringify(mainData.clubTeamCodes || {});
+  if (clubCodesChanged) console.log(`Club crests: saved team codes for ${Object.keys(clubTeamCodes).length} club(s).`);
+
   // Fill in any missing player photo codes (the number the player photos are
   // keyed on) straight from the source, using the External ID match. Only
   // fills blanks — never overwrites a code you've set yourself — so players
@@ -484,11 +494,11 @@ async function main() {
     }
   }
 
-  if (fixturesUpdated > 0 || photoCodesFilled > 0) {
-    batch.set(mainRef, { ...mainData, players: updatedPlayers, fixtures });
+  if (fixturesUpdated > 0 || photoCodesFilled > 0 || clubCodesChanged) {
+    batch.set(mainRef, { ...mainData, players: updatedPlayers, fixtures, clubTeamCodes });
   }
 
-  const nothingToWrite = weeksWritten === 0 && fixturesUpdated === 0 && photoCodesFilled === 0;
+  const nothingToWrite = weeksWritten === 0 && fixturesUpdated === 0 && photoCodesFilled === 0 && !clubCodesChanged;
   if (!nothingToWrite) await batch.commit();
   try { await notifyNewResults(db, finishedNow, mainData.autoPointsNotify === true); }
   catch (e) { console.log(`Push: notification step failed (${e.message}) — data sync itself succeeded.`); }

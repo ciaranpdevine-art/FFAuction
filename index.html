@@ -256,7 +256,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "210"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "211"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -2065,6 +2065,24 @@ function getPlayerPhotoUrls(p, cdnSize) {
     `https://resources.premierleague.com/premierleague/photos/players/${size}/p${code}.png`,
   ];
 }
+// Club crests: the FPL team code per club is saved by the sync (data.clubTeamCodes). The crest images
+// come from the same Premier League resource host as the player photos; if none loads the crest hides.
+function getClubCrestUrls(club) {
+  const codes = data.clubTeamCodes || {};
+  const key = Object.keys(codes).find((k) => k.toLowerCase() === String(club || "").toLowerCase());
+  if (!key) return [];
+  const c = esc(codes[key]);
+  return [
+    `https://resources.premierleague.com/premierleague/badges/70/t${c}.png`,
+    `https://resources.premierleague.com/premierleague25/badges/70/t${c}.png`,
+    `https://resources.premierleague.com/premierleague/badges/t${c}.png`,
+  ];
+}
+function renderClubCrest(club, size) {
+  const urls = getClubCrestUrls(club);
+  if (!urls.length) return "";
+  return `<img src="${urls[0]}" data-alts="${urls.slice(1).join("|")}" alt="" style="width:${size}px;height:${size}px;object-fit:contain;flex-shrink:0;" onerror="photoFallback(this)" />`;
+}
 window.photoFallback = function (img) {
   const alts = (img.dataset.alts || "").split("|").filter(Boolean);
   const next = alts.shift();
@@ -3115,9 +3133,9 @@ function renderFixtures() {
         <div class="list-group-head">${group.key ? esc(fmtFixtureDate(group.key)) : "Date TBC"}</div>
         ${group.fixtures.map((f) => `
           <div class="fixture-row" style="cursor:pointer;" data-action="show-fixture" data-fixture-id="${esc(f.id)}">
-            <span class="fixture-team">${esc(f.homeClub)}</span>
+            <span class="fixture-team">${renderClubCrest(f.homeClub, 26)}<span>${esc(f.homeClub)}</span></span>
             <span class="fixture-score">${(f.homeScore !== null && f.homeScore !== undefined) || (f.awayScore !== null && f.awayScore !== undefined) ? `${f.homeScore ?? "–"} : ${f.awayScore ?? "–"}` : "v"}</span>
-            <span class="fixture-team away">${esc(f.awayClub)}</span>
+            <span class="fixture-team away"><span>${esc(f.awayClub)}</span>${renderClubCrest(f.awayClub, 26)}</span>
           </div>
         `).join("")}
       `).join("")}
