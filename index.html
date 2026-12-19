@@ -256,7 +256,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "208"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "209"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -3401,7 +3401,7 @@ function renderTable(teamTotals) {
                   const displayPts = selectedWeek && p.hasScore === false ? "–" : p.points;
                   return `
                   <button class="roster-row roster-grid row" data-action="show-player-points-modal" data-player-id="${p.id}" style="width:100%;text-align:left;font:inherit;color:inherit;background:transparent;border:none;cursor:pointer;">
-                    <span class="roster-name">${p.position ? `<span class="pos-badge">${p.position}</span>` : ""}${p.injured ? `<span title="Injured">🚩</span> ` : ""}${p.international ? `<span title="International duty">✈️</span> ` : ""}${p.customTag ? `<span>${esc(p.customTag)}</span> ` : ""}${esc(p.name)}</span>
+                    <span class="roster-name" style="display:flex;align-items:center;gap:8px;">${p.position ? `<span class="pos-badge" style="margin-right:0;">${p.position}</span>` : ""}${renderPlayerPhotoImg(p, 26).replace(' data-action="show-player-photo-large"', "")}<span>${p.injured ? `<span title="Injured">🚩</span> ` : ""}${p.international ? `<span title="International duty">✈️</span> ` : ""}${p.customTag ? `<span>${esc(p.customTag)}</span> ` : ""}${esc(p.name)}</span></span>
                     <span style="display:flex;justify-content:flex-end">${scoreTile(displayPts, true, false, !!pulseIds[p.id])}</span>
                   </button>
                 `;
