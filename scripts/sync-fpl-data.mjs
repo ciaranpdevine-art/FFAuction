@@ -266,6 +266,16 @@ async function main() {
     renamed.forEach(([src, app]) => console.log(`  - "${src}" (source) → "${app}" (yours)`));
   }
 
+  // TEMP diagnostic: is injury / availability data present in the source?
+  try {
+    const ps = await fetchCsv("playerstats.csv");
+    console.log(`DIAG playerstats.csv: ${ps.length} rows; columns: ${Object.keys(ps[0] || {}).join(", ")}`);
+    const counts = {};
+    ps.forEach((r) => { counts[r.status || "(blank)"] = (counts[r.status || "(blank)"] || 0) + 1; });
+    console.log(`DIAG status counts: ${JSON.stringify(counts)}`);
+    ps.filter((r) => r.status && r.status !== "a").slice(0, 6).forEach((r) => console.log(`DIAG sample: id=${r.id} status=${r.status} chance_next=${r.chance_of_playing_next_round} news="${r.news}" added=${r.news_added}`));
+  } catch (e) { console.log(`DIAG playerstats.csv failed: ${e.message}`); }
+
   // Save each club's FPL team code (keyed by YOUR spelling of the club) so the app can show club crests.
   const clubTeamCodes = { ...(mainData.clubTeamCodes || {}) };
   sourceTeams.forEach((t) => {
