@@ -258,7 +258,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "223"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "224"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -2486,6 +2486,7 @@ function renderPlayerPointsModal() {
           </span>
           <button class="modal-close-btn" data-action="close-player-points-modal">✕</button>
         </div>
+        ${(() => { const av = getAvailability(p); const manual = p.injured && !av; return av || manual ? `<div style="padding:8px 18px;font-size:13px;background:#fdf1e6;border-bottom:1px solid var(--line);">${av ? `${av.icon} <strong>${esc(av.label)}</strong> — ${esc(av.text)}` : `🚩 <strong>Injured</strong> (flagged by admin)`}</div>` : ""; })()}
         <div style="display:flex;gap:8px;justify-content:center;padding:12px 18px;border-bottom:1px solid var(--line);background:#F4EFE4;cursor:pointer;" data-action="show-player-season-stats" data-player-id="${p.id}">
           <div style="text-align:center;"><div class="stat-label">Season pts</div>${scoreTile(seasonPoints, true, false, false)}</div>
           ${isStatVisibleForPosition(p.position, "minutes") ? `<div style="text-align:center;" data-action="show-player-mins" data-player-id="${p.id}"><div class="stat-label">Season mins ▸</div>${scoreTile(seasonStats.minutes, true, false, false)}</div>
@@ -2995,7 +2996,7 @@ function clubCode(club) {
 function renderPitchCard(p, week) {
   if (!p) return `<div class="pitch-card empty"><div class="pc-photo">–</div><div class="pc-name">—</div></div>`;
   const nextFixture = getNextFixtureForClub(p.club, week);
-  const flags = (p.injured ? "🚩" : "") + (p.international ? "✈️" : "") + (p.customTag ? esc(p.customTag) : "");
+  const flags = injuryFlagText(p) + (p.international ? "✈️" : "") + (p.customTag ? esc(p.customTag) : "");
   const gwPts = (data.scores[p.id] || {})[week];
   const rating = nextFixture ? getClubDifficulty(nextFixture.opponent, week) : null;
   const fixBg = rating ? DIFFICULTY_COLORS[rating] : "#6B7280";
@@ -3162,7 +3163,7 @@ function renderTeamStatsView(team) {
           <div style="display:flex;align-items:center;gap:8px;">
             ${renderPlayerPhotoImg(p, 28) || `<span style="width:28px;"></span>`}
             <div style="min-width:0;">
-              <div style="font-weight:700;font-size:13.5px;white-space:nowrap;">${p.injured ? "🚩 " : ""}${p.international ? "✈️ " : ""}${esc(p.name)}</div>
+              <div style="font-weight:700;font-size:13.5px;white-space:nowrap;">${injuryFlagText(p) ? injuryFlagText(p) + " " : ""}${p.international ? "✈️ " : ""}${esc(p.name)}</div>
               <div class="muted" style="margin:0;font-size:11px;white-space:nowrap;">${p.position ? `<span style="font-weight:700;">${p.position}</span> · ` : ""}${esc(p.club || "")}</div>
             </div>
           </div>
@@ -3261,7 +3262,7 @@ function renderRosterCard(seasonTotals) {
         <div class="roster-player-row" style="cursor:pointer;gap:10px;grid-template-columns:44px minmax(0,1fr) 64px;" data-action="show-player-points-modal" data-player-id="${p.id}">
           ${renderPlayerPhotoImg(p, 44) || "<span></span>"}
           <span class="roster-player-info">
-            <span class="roster-player-name">${p.position ? `<span class="pos-badge">${p.position}</span>` : ""}${p.injured ? `<span title="Injured">🚩</span> ` : ""}${p.international ? `<span title="International duty">✈️</span> ` : ""}${p.customTag ? `<span>${esc(p.customTag)}</span> ` : ""}${esc(p.name)}</span>
+            <span class="roster-player-name">${p.position ? `<span class="pos-badge">${p.position}</span>` : ""}${injuryFlagHtml(p)}${p.international ? `<span title="International duty">✈️</span> ` : ""}${p.customTag ? `<span>${esc(p.customTag)}</span> ` : ""}${esc(p.name)}</span>
             <span class="club-line" style="flex-wrap:wrap;gap:3px 6px;"><span class="club-name" style="white-space:nowrap;">${esc(p.club || "")}</span> <span class="muted" style="margin:0;font-size:11.5px;white-space:nowrap;">· ${fmtCost(p.cost || 0)}</span>${signedWk ? ` <span style="margin:0 0 0 2px;font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:999px;background:#dcebd9;color:var(--pitch);white-space:nowrap;">Signed GW${signedWk}</span>` : ""}</span>
             ${lastWk ? `<span style="display:flex;gap:3px;align-items:center;margin-top:3px;">${form.map(chip).join("")}</span>${showSince ? `<span class="muted" style="margin:3px 0 0;font-size:11.5px;">Since GW${winFrom}: <strong style="color:var(--ink);">${since}</strong> pts</span>` : ""}` : ""}
           </span>
@@ -3625,7 +3626,7 @@ function renderTable(teamTotals) {
                   const displayPts = selectedWeek && p.hasScore === false ? "–" : p.points;
                   return `
                   <button class="roster-row roster-grid row" data-action="show-player-points-modal" data-player-id="${p.id}" style="width:100%;text-align:left;font:inherit;color:inherit;background:transparent;border:none;cursor:pointer;">
-                    <span class="roster-name" style="display:flex;align-items:center;gap:8px;">${p.position ? `<span class="pos-badge" style="margin-right:0;">${p.position}</span>` : ""}${renderPlayerPhotoImg(p, 26).replace(' data-action="show-player-photo-large"', "")}<span>${p.injured ? `<span title="Injured">🚩</span> ` : ""}${p.international ? `<span title="International duty">✈️</span> ` : ""}${p.customTag ? `<span>${esc(p.customTag)}</span> ` : ""}${esc(p.name)}</span></span>
+                    <span class="roster-name" style="display:flex;align-items:center;gap:8px;">${p.position ? `<span class="pos-badge" style="margin-right:0;">${p.position}</span>` : ""}${renderPlayerPhotoImg(p, 26).replace(' data-action="show-player-photo-large"', "")}<span>${injuryFlagHtml(p)}${p.international ? `<span title="International duty">✈️</span> ` : ""}${p.customTag ? `<span>${esc(p.customTag)}</span> ` : ""}${esc(p.name)}</span></span>
                     <span style="display:flex;justify-content:flex-end">${scoreTile(displayPts, true, false, !!pulseIds[p.id])}</span>
                   </button>
                 `;
@@ -3741,6 +3742,28 @@ function renderSquadBuilder() {
 
 // One-stop list of every player currently flagged 🚩 injured, so they can be
 // cleared as they return without hunting through the full player list.
+// ---- Automatic injury / availability flags (from the sync) ----
+const AVAIL_INFO = { i: ["🚩", "Injured"], d: ["⚠️", "Doubtful"], s: ["🟥", "Suspended"], u: ["⛔", "Unavailable"], n: ["⛔", "Not in squad"] };
+function getAvailability(p) {
+  if (!p || !p.availability || data.autoAvailabilityEnabled === false) return null;
+  const a = p.availability;
+  const info = AVAIL_INFO[a.status] || (a.chance !== null && a.chance !== undefined && a.chance < 100 ? AVAIL_INFO.d : null);
+  if (!info) return null;
+  const text = (a.news || "").trim() || (a.chance !== null && a.chance !== undefined ? `${a.chance}% chance of playing` : info[1]);
+  return { icon: info[0], label: info[1], text, chance: a.chance };
+}
+// The little flag next to a player's name: your manual 🚩 wins, otherwise the automatic one.
+function injuryFlagHtml(p) {
+  if (p.injured) return `<span title="Injured">🚩</span> `;
+  const a = getAvailability(p);
+  return a ? `<span title="${esc(a.label + " — " + a.text)}">${a.icon}</span> ` : "";
+}
+function injuryFlagText(p) {
+  if (p.injured) return "🚩";
+  const a = getAvailability(p);
+  return a ? a.icon : "";
+}
+
 function renderInjuredPlayersAdmin() {
   const injured = data.players
     .filter((p) => p.injured)
@@ -3760,6 +3783,21 @@ function renderInjuredPlayersAdmin() {
             </div>`;
         }).join("")}
       ` : `<p class="muted">No injured players flagged right now.</p>`}
+      <label style="display:flex;align-items:center;gap:8px;padding:12px 0 4px;font-size:14px;font-weight:600;">
+        <input type="checkbox" data-action="toggle-auto-availability" ${data.autoAvailabilityEnabled !== false ? "checked" : ""} />
+        Show automatic injury, doubt and suspension flags
+      </label>
+      <p class="muted" style="margin:0 0 8px;">The sync reads each player's status from the Premier League data and flags anyone not fully fit. Your manual 🚩 always wins.</p>
+      ${(() => {
+        const auto = data.players.filter((p) => p.availability && !p.injured).map((p) => ({ p, a: getAvailability(p) })).filter((x) => x.a);
+        if (!auto.length) return "";
+        const owned = auto.filter((x) => findOwningTeam(data, x.p.id, adminGroupId));
+        return `<div class="group-label" style="margin-top:6px;">Flagged automatically on a manager's squad (${owned.length})</div>
+          ${owned.length ? owned.map(({ p, a }) => {
+            const owner = findOwningTeam(data, p.id, adminGroupId);
+            return `<div class="manage-row" style="gap:8px;flex-wrap:wrap;"><span style="flex:1;min-width:140px;">${a.icon} ${esc(p.name)} <span class="muted" style="margin:0;font-size:12px;">· ${esc(p.club || "")} · ${esc(owner.name)}</span><br><span class="muted" style="margin:0;font-size:12px;">${esc(a.text)}</span></span></div>`;
+          }).join("") : `<p class="muted">None of your managers' players are flagged.</p>`}`;
+      })()}
     </div>
   `;
 }
@@ -4139,7 +4177,7 @@ function renderAdmin(weekOptions) {
               }
               return `
               <div class="manage-row">
-                <span>${p.injured ? `<span title="Injured">🚩</span> ` : ""}${p.international ? `<span title="International duty">✈️</span> ` : ""}${p.customTag ? `<span>${esc(p.customTag)}</span> ` : ""}${esc(p.name)}${p.club ? ` <span class="muted" style="margin:0;font-size:12px;">· ${esc(p.club)}</span>` : ""}${p.externalId ? ` <span class="muted" style="margin:0;font-size:11px;">· ID ${esc(p.externalId)}</span>` : ""}${owner ? ` <span class="muted" style="margin:0;font-size:12px;color:var(--pitch);font-weight:700;">· Signed: ${esc(owner.name)}</span>` : ""}</span>
+                <span>${injuryFlagHtml(p)}${p.international ? `<span title="International duty">✈️</span> ` : ""}${p.customTag ? `<span>${esc(p.customTag)}</span> ` : ""}${esc(p.name)}${p.club ? ` <span class="muted" style="margin:0;font-size:12px;">· ${esc(p.club)}</span>` : ""}${p.externalId ? ` <span class="muted" style="margin:0;font-size:11px;">· ID ${esc(p.externalId)}</span>` : ""}${owner ? ` <span class="muted" style="margin:0;font-size:12px;color:var(--pitch);font-weight:700;">· Signed: ${esc(owner.name)}</span>` : ""}</span>
                 <div style="display:flex;gap:4px;">
                   <button class="icon-btn" data-action="toggle-injured" data-player-id="${p.id}" aria-label="${p.injured ? "Mark fit" : "Mark injured"}" style="${p.injured ? "opacity:1;" : "opacity:0.35;"}">🚩</button>
                   <button class="icon-btn" data-action="toggle-international" data-player-id="${p.id}" aria-label="${p.international ? "Clear international duty" : "Mark on international duty"}" style="${p.international ? "opacity:1;" : "opacity:0.35;"}">✈️</button>
@@ -5276,6 +5314,7 @@ function handleAction(e) {
     Object.keys(weeksData).forEach((w) => { weekPatches[w] = { scores: {} }; });
     persistWeeks(weekPatches, { players: [], teams });
   }
+  else if (action === "toggle-auto-availability") { persist({ ...data, autoAvailabilityEnabled: !(data.autoAvailabilityEnabled !== false) }); }
   else if (action === "toggle-injured") {
     const playerId = el.dataset.playerId;
     const players = data.players.map((p) => p.id === playerId ? { ...p, injured: !p.injured } : p);

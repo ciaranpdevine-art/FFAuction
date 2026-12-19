@@ -266,20 +266,6 @@ async function main() {
     renamed.forEach(([src, app]) => console.log(`  - "${src}" (source) → "${app}" (yours)`));
   }
 
-  // TEMP diagnostic 2
-  try {
-    const ps = await fetchCsv("playerstats.csv");
-    const cols = Object.keys(ps[0] || {});
-    console.log(`DIAG2 columns(${cols.length}) tail: ${cols.slice(20).join(", ")}`);
-    const timeCols = cols.filter((c) => /gw|event|gameweek|snapshot|date|time|updated|round/i.test(c));
-    console.log(`DIAG2 time-like columns: ${timeCols.join(", ")}`);
-    const rows = ps.filter((r) => r.id === "53");
-    console.log(`DIAG2 rows for id 53: ${rows.length}`);
-    rows.slice(0, 3).concat(rows.slice(-2)).forEach((r) => console.log(`DIAG2 row: ${timeCols.map((c) => c + "=" + r[c]).join(" ")} status=${r.status} news="${r.news}"`));
-    const first = ps[0], last = ps[ps.length - 1];
-    console.log(`DIAG2 first row id=${first.id} ${timeCols.map((c) => c + "=" + first[c]).join(" ")}; last row id=${last.id} ${timeCols.map((c) => c + "=" + last[c]).join(" ")}`);
-  } catch (e) { console.log(`DIAG2 failed: ${e.message}`); }
-
   // Save each club's FPL team code (keyed by YOUR spelling of the club) so the app can show club crests.
   const clubTeamCodes = { ...(mainData.clubTeamCodes || {}) };
   sourceTeams.forEach((t) => {
@@ -342,6 +328,32 @@ async function main() {
     console.log(`Photo codes filled in for ${photoCodesFilled} player(s):`);
     photoCodeSample.forEach((line) => console.log(`  - ${line}`));
   }
+
+  // Injury / availability, from the source's playerstats.csv (one row per player per gameweek — the latest
+  // gameweek holds the current status). Only players who aren't fully fit are stored, so the data stays small.
+  let availabilityChanged = 0;
+  try {
+    const ps = await fetchCsv("playerstats.csv");
+    const latestGw = ps.reduce((m, r) => Math.max(m, Number(r.gw) || 0), 0);
+    const tally = {};
+    ps.filter((r) => Number(r.gw) === latestGw).forEach((r) => {
+      const { player } = matchPlayer(r.id);
+      const target = player ? updatedPlayerById[player.id] : null;
+      if (!target) return;
+      const status = String(r.status || "a").trim() || "a";
+      const chanceRaw = r.chance_of_playing_next_round === "" || r.chance_of_playing_next_round === undefined ? null : Number(r.chance_of_playing_next_round);
+      const chance = Number.isFinite(chanceRaw) ? chanceRaw : null;
+      const news = String(r.news || "").trim();
+      const notFit = status !== "a" || (chance !== null && chance < 100);
+      const next = notFit ? { status, chance, news } : undefined;
+      if (JSON.stringify(next) !== JSON.stringify(target.availability)) {
+        if (next) target.availability = next; else delete target.availability;
+        availabilityChanged++;
+      }
+      if (next) tally[status] = (tally[status] || 0) + 1;
+    });
+    console.log(`Availability (GW${latestGw}): ${JSON.stringify(tally)} of your players flagged; ${availabilityChanged} changed.`);
+  } catch (e) { console.log(`Availability: skipped (${e.message}).`); }
 
   const fixtureIndex = {};
   fixtures.forEach((f, i) => { fixtureIndex[`${f.week}|${norm(f.homeClub)}|${norm(f.awayClub)}`] = i; });
@@ -534,11 +546,11 @@ async function main() {
     }
   }
 
-  if (fixturesUpdated > 0 || photoCodesFilled > 0 || clubCodesChanged) {
+  if (fixturesUpdated > 0 || photoCodesFilled > 0 || clubCodesChanged || availabilityChanged > 0) {
     batch.set(mainRef, { ...mainData, players: updatedPlayers, fixtures, clubTeamCodes, ...(haveElo ? { clubElo, clubDifficultyAuto } : {}) });
   }
 
-  const nothingToWrite = weeksWritten === 0 && fixturesUpdated === 0 && photoCodesFilled === 0 && !clubCodesChanged;
+  const nothingToWrite = weeksWritten === 0 && fixturesUpdated === 0 && photoCodesFilled === 0 && !clubCodesChanged && availabilityChanged === 0;
   if (!nothingToWrite) await batch.commit();
   try { await notifyNewResults(db, finishedNow, mainData.autoPointsNotify === true); }
   catch (e) { console.log(`Push: notification step failed (${e.message}) — data sync itself succeeded.`); }
