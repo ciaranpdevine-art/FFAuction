@@ -258,7 +258,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "212"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "214"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -393,6 +393,7 @@ let playerWeekDetail = null; // { playerId, week }
 let playerSeasonStatsModalId = null;
 let playerMinsModalId = null;
 let fixtureModalId = null;
+let clubModalName = null; // club whose season fixtures/results are showing
 let leaderboardStatKey = null;
 let leaderboardExpandedTeam = null;
 let bestBuysView = "buys"; // buys | window | duds | sold
@@ -876,6 +877,7 @@ function render() {
       ${view === "admin" ? renderAdmin(weekOptions) : ""}
     </main>
     ${renderFooter()}
+    ${renderClubFixturesModal()}
     ${renderFixtureModal()}
     ${renderWeekPickerModal()}
     ${renderLeaderboardStatModal()}
@@ -2080,10 +2082,10 @@ function getClubCrestUrls(club) {
     `https://resources.premierleague.com/premierleague/badges/t${c}.png`,
   ];
 }
-function renderClubCrest(club, size) {
+function renderClubCrest(club, size, clickable) {
   const urls = getClubCrestUrls(club);
   if (!urls.length) return "";
-  return `<img src="${urls[0]}" data-alts="${urls.slice(1).join("|")}" alt="" style="width:${size}px;height:${size}px;object-fit:contain;flex-shrink:0;" onerror="photoFallback(this)" />`;
+  return `<img src="${urls[0]}" data-alts="${urls.slice(1).join("|")}" alt="" style="width:${size}px;height:${size}px;object-fit:contain;flex-shrink:0;${clickable ? "cursor:pointer;" : ""}" ${clickable ? `data-action="show-club" data-club="${esc(club)}"` : ""} onerror="photoFallback(this)" />`;
 }
 window.photoFallback = function (img) {
   const alts = (img.dataset.alts || "").split("|").filter(Boolean);
@@ -2251,6 +2253,52 @@ function renderPlayerMinsModal() {
 
 // Tap a fixture: every owned player from either club, which manager has him, and
 // (once played) his minutes and points for that gameweek.
+function renderClubFixturesModal() {
+  if (!clubModalName) return "";
+  const lc = (v) => String(v || "").toLowerCase();
+  const club = clubModalName;
+  const games = (data.fixtures || [])
+    .filter((f) => lc(f.homeClub) === lc(club) || lc(f.awayClub) === lc(club))
+    .sort((a, b) => Number(a.week) - Number(b.week) || String(a.date || "").localeCompare(String(b.date || "")));
+  const rec = { p: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0 };
+  const rows = games.map((f) => {
+    const home = lc(f.homeClub) === lc(club);
+    const opp = home ? f.awayClub : f.homeClub;
+    const played = f.homeScore !== null && f.homeScore !== undefined && f.homeScore !== "" && f.awayScore !== null && f.awayScore !== undefined && f.awayScore !== "";
+    let chip = "", score = "v";
+    if (played) {
+      const gf = Number(home ? f.homeScore : f.awayScore), ga = Number(home ? f.awayScore : f.homeScore);
+      rec.p++; rec.gf += gf; rec.ga += ga;
+      const r = gf > ga ? "W" : gf < ga ? "L" : "D";
+      if (r === "W") rec.w++; else if (r === "D") rec.d++; else rec.l++;
+      const col = r === "W" ? "#cfe8d5" : r === "L" ? "#f3d9d6" : "#efe9d8";
+      chip = `<span style="display:inline-block;width:22px;text-align:center;padding:2px 0;border-radius:5px;font-size:11px;font-weight:800;background:${col};">${r}</span>`;
+      score = `${gf} - ${ga}`;
+    }
+    return `
+      <div style="display:grid;grid-template-columns:42px minmax(0,1fr) 62px 28px;align-items:center;gap:8px;padding:9px 16px;border-top:1px solid var(--line);font-size:14px;cursor:pointer;" data-action="show-fixture" data-fixture-id="${esc(f.id)}">
+        <span class="muted" style="margin:0;font-size:12px;">GW${f.week}</span>
+        <span style="display:flex;align-items:center;gap:8px;min-width:0;">${renderClubCrest(opp, 22)}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;">${esc(opp)} <span class="muted" style="margin:0;font-size:11.5px;font-weight:500;">${home ? "(H)" : "(A)"}</span></span></span>
+        <span style="text-align:center;font-family:'IBM Plex Mono',monospace;font-weight:700;">${score}</span>
+        <span>${chip}</span>
+      </div>`;
+  }).join("");
+  const pts = rec.w * 3 + rec.d;
+  return `
+    <div class="modal-backdrop" data-action="close-club-modal">
+      <div class="modal-box" data-keep-scrolltop="club-fixtures">
+        <div class="modal-header">
+          <span class="modal-title" style="display:flex;align-items:center;gap:10px;">${renderClubCrest(club, 30)}${esc(club)}</span>
+          <button class="modal-close-btn" data-action="close-club-modal">✕</button>
+        </div>
+        ${rec.p ? `<div style="display:flex;justify-content:space-around;padding:4px 16px 12px;">
+          ${[["P", rec.p], ["W", rec.w], ["D", rec.d], ["L", rec.l], ["GF", rec.gf], ["GA", rec.ga], ["Pts", pts]].map(([l, v]) => `<div style="text-align:center;"><div class="stat-label">${l}</div><div style="font-weight:800;font-size:15px;">${v}</div></div>`).join("")}
+        </div>` : ""}
+        ${games.length ? rows : `<div class="muted" style="padding:14px 16px;margin:0;">No fixtures on file for this club.</div>`}
+      </div>
+    </div>`;
+}
+
 function renderFixtureModal() {
   if (!fixtureModalId) return "";
   const f = (data.fixtures || []).find((x) => x.id === fixtureModalId);
@@ -3135,9 +3183,9 @@ function renderFixtures() {
         <div class="list-group-head">${group.key ? esc(fmtFixtureDate(group.key)) : "Date TBC"}</div>
         ${group.fixtures.map((f) => `
           <div class="fixture-row" style="cursor:pointer;" data-action="show-fixture" data-fixture-id="${esc(f.id)}">
-            <span class="fixture-team">${renderClubCrest(f.homeClub, 26)}<span>${esc(f.homeClub)}</span></span>
+            <span class="fixture-team">${renderClubCrest(f.homeClub, 26, true)}<span>${esc(f.homeClub)}</span></span>
             <span class="fixture-score">${(f.homeScore !== null && f.homeScore !== undefined) || (f.awayScore !== null && f.awayScore !== undefined) ? `${f.homeScore ?? "–"} : ${f.awayScore ?? "–"}` : "v"}</span>
-            <span class="fixture-team away"><span>${esc(f.awayClub)}</span>${renderClubCrest(f.awayClub, 26)}</span>
+            <span class="fixture-team away"><span>${esc(f.awayClub)}</span>${renderClubCrest(f.awayClub, 26, true)}</span>
           </div>
         `).join("")}
       `).join("")}
@@ -4757,6 +4805,12 @@ function handleAction(e) {
   else if (action === "close-leaderboard-stat") {
     if (el.classList.contains("modal-backdrop") && e.target !== el) return;
     leaderboardStatKey = null;
+    render();
+  }
+  else if (action === "show-club") { e.stopPropagation(); clubModalName = el.dataset.club; render(); }
+  else if (action === "close-club-modal") {
+    if (el.classList.contains("modal-backdrop") && e.target !== el) return;
+    clubModalName = null;
     render();
   }
   else if (action === "show-fixture") { fixtureModalId = el.dataset.fixtureId; render(); }
