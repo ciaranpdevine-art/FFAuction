@@ -266,15 +266,19 @@ async function main() {
     renamed.forEach(([src, app]) => console.log(`  - "${src}" (source) → "${app}" (yours)`));
   }
 
-  // TEMP diagnostic: is injury / availability data present in the source?
+  // TEMP diagnostic 2
   try {
     const ps = await fetchCsv("playerstats.csv");
-    console.log(`DIAG playerstats.csv: ${ps.length} rows; columns: ${Object.keys(ps[0] || {}).join(", ")}`);
-    const counts = {};
-    ps.forEach((r) => { counts[r.status || "(blank)"] = (counts[r.status || "(blank)"] || 0) + 1; });
-    console.log(`DIAG status counts: ${JSON.stringify(counts)}`);
-    ps.filter((r) => r.status && r.status !== "a").slice(0, 6).forEach((r) => console.log(`DIAG sample: id=${r.id} status=${r.status} chance_next=${r.chance_of_playing_next_round} news="${r.news}" added=${r.news_added}`));
-  } catch (e) { console.log(`DIAG playerstats.csv failed: ${e.message}`); }
+    const cols = Object.keys(ps[0] || {});
+    console.log(`DIAG2 columns(${cols.length}) tail: ${cols.slice(20).join(", ")}`);
+    const timeCols = cols.filter((c) => /gw|event|gameweek|snapshot|date|time|updated|round/i.test(c));
+    console.log(`DIAG2 time-like columns: ${timeCols.join(", ")}`);
+    const rows = ps.filter((r) => r.id === "53");
+    console.log(`DIAG2 rows for id 53: ${rows.length}`);
+    rows.slice(0, 3).concat(rows.slice(-2)).forEach((r) => console.log(`DIAG2 row: ${timeCols.map((c) => c + "=" + r[c]).join(" ")} status=${r.status} news="${r.news}"`));
+    const first = ps[0], last = ps[ps.length - 1];
+    console.log(`DIAG2 first row id=${first.id} ${timeCols.map((c) => c + "=" + first[c]).join(" ")}; last row id=${last.id} ${timeCols.map((c) => c + "=" + last[c]).join(" ")}`);
+  } catch (e) { console.log(`DIAG2 failed: ${e.message}`); }
 
   // Save each club's FPL team code (keyed by YOUR spelling of the club) so the app can show club crests.
   const clubTeamCodes = { ...(mainData.clubTeamCodes || {}) };
