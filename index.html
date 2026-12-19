@@ -258,7 +258,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "220"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "221"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -2729,14 +2729,15 @@ function renderPlayerList() {
 
 const DIFFICULTY_COLORS = { 1: "#1B5E20", 2: "#8BC34A", 3: "#F5A623", 4: "#EF5350", 5: "#B71C1C" };
 // A rating set by hand in Admin wins; otherwise the automatic one the sync works out from club Elo.
-let formDifficultyCache = { key: null, map: {} };
+let formDifficultyCache = {}; // keyed by results snapshot + as-of week
 // Works out each club's current strength from the results already stored: points per game over the
 // season and over the last 6 games, plus goal difference, then splits the clubs into five bands
 // (strongest = 5, hardest to face). Clubs with fewer than 4 games played fall back to the sync's baseline.
-function getFormDifficulty() {
-  const fx = data.fixtures || [];
-  const key = fx.length + "|" + fx.filter((f) => f.homeScore !== null && f.homeScore !== undefined && f.homeScore !== "").length + "|" + fx.reduce((a, f) => a + (Number(f.homeScore) || 0) * 3 + (Number(f.awayScore) || 0), 0);
-  if (formDifficultyCache.key === key) return formDifficultyCache.map;
+function getFormDifficulty(asOfWeek) {
+  // asOfWeek: rate clubs using only games played BEFORE that gameweek (undefined = everything so far).
+  const fx = (data.fixtures || []).filter((f) => !asOfWeek || Number(f.week) < asOfWeek);
+  const key = (asOfWeek || "all") + "|" + fx.length + "|" + fx.filter((f) => f.homeScore !== null && f.homeScore !== undefined && f.homeScore !== "").length + "|" + fx.reduce((a, f) => a + (Number(f.homeScore) || 0) * 3 + (Number(f.awayScore) || 0), 0);
+  if (formDifficultyCache[key]) return formDifficultyCache[key];
   const recs = {};
   const add = (club, gf, ga, week) => { (recs[club] = recs[club] || []).push({ gf, ga, week }); };
   fx.forEach((f) => {
@@ -2753,16 +2754,16 @@ function getFormDifficulty() {
   }).sort((a, b) => b.score - a.score);
   const map = {};
   scored.forEach((x, i) => { map[x.club] = { rating: 5 - Math.min(4, Math.floor((i * 5) / scored.length)), ppg6: x.ppg6 }; });
-  formDifficultyCache = { key, map };
+  formDifficultyCache[key] = map;
   return map;
 }
-function getAutoDifficulty(club) {
-  const f = getFormDifficulty();
+function getAutoDifficulty(club, asOfWeek) {
+  const f = getFormDifficulty(asOfWeek);
   const k = Object.keys(f).find((c) => c.toLowerCase() === String(club || "").toLowerCase());
   return k ? f[k].rating : ((data.clubDifficultyAuto || {})[club] || null);
 }
-function getClubDifficulty(club) {
-  return (data.clubDifficultyByClub || {})[club] || getAutoDifficulty(club) || null;
+function getClubDifficulty(club, asOfWeek) {
+  return (data.clubDifficultyByClub || {})[club] || getAutoDifficulty(club, asOfWeek) || null;
 }
 function renderDifficultyDot(opponentClub) {
   const rating = getClubDifficulty(opponentClub);
@@ -2996,7 +2997,7 @@ function renderPitchCard(p, week) {
   const nextFixture = getNextFixtureForClub(p.club, week);
   const flags = (p.injured ? "🚩" : "") + (p.international ? "✈️" : "") + (p.customTag ? esc(p.customTag) : "");
   const gwPts = (data.scores[p.id] || {})[week];
-  const rating = nextFixture ? getClubDifficulty(nextFixture.opponent) : null;
+  const rating = nextFixture ? getClubDifficulty(nextFixture.opponent, week) : null;
   const fixBg = rating ? DIFFICULTY_COLORS[rating] : "#6B7280";
   const fixFg = rating === 3 || rating === 2 ? "#1a1a1a" : "#fff";
   const photo = getPlayerPhotoUrl(p) ? renderPlayerPhotoImg(p, 54) : esc(getInitials(p.name));
@@ -3014,17 +3015,17 @@ function renderPitchCard(p, week) {
 }
 
 // Key + club-by-club chart + plain-English explanation of how the difficulty colours are worked out.
-function renderDifficultyExplainer() {
+function renderDifficultyExplainer(week) {
   const labels = { 1: "Easiest", 2: "Easy", 3: "Average", 4: "Tough", 5: "Hardest" };
-  const fm = getFormDifficulty();
+  const fm = getFormDifficulty(week);
   const clubs = [...new Set((data.fixtures || []).flatMap((f) => [f.homeClub, f.awayClub]))].filter(Boolean);
-  const rated = clubs.map((c) => ({ club: c, rating: getClubDifficulty(c), manual: !!(data.clubDifficultyByClub || {})[c] })).filter((x) => x.rating);
+  const rated = clubs.map((c) => ({ club: c, rating: getClubDifficulty(c, week), manual: !!(data.clubDifficultyByClub || {})[c] })).filter((x) => x.rating);
   const textOn = (n) => (n === 2 || n === 3 ? "#1a1a1a" : "#fff");
   const textCol = (n) => `color:${textOn(n)};`;
   const anyForm = Object.keys(fm).length;
   return `
     <div style="padding:0 16px 18px;">
-      <div class="group-label">Fixture difficulty</div>
+      <div class="group-label">Fixture difficulty · as at the start of Week ${week}</div>
       <div style="display:flex;gap:4px;margin:6px 0 12px;">
         ${[1, 2, 3, 4, 5].map((n) => `<div style="flex:1;text-align:center;border-radius:6px;padding:6px 2px;background:${DIFFICULTY_COLORS[n]};${textCol(n)}font-size:11px;font-weight:700;line-height:1.25;">${n}<br><span style="font-weight:600;">${labels[n]}</span></div>`).join("")}
       </div>
@@ -3037,7 +3038,7 @@ function renderDifficultyExplainer() {
         </div>`;
       }).join("") : ""}
       <div class="muted" style="margin:10px 0 0;font-size:12px;line-height:1.55;">
-        The coloured box under each player shows his next opponent and how hard they are to face: the higher the number, the tougher the game. ${anyForm ? `Each club is scored from the real results in this league: <strong>points per game</strong> across the season and, counting more heavily, their <strong>last 6 games</strong>, plus <strong>goal difference</strong>. The 20 clubs are then ranked and split into five equal bands, so about four clubs sit in each. Ratings move automatically as results come in.` : `Ratings come from a baseline until clubs have played enough games (4) to be rated on real results; after that they update automatically as results come in.`} A club marked ✎ has been set by hand. Grey means no rating yet.
+        The coloured box under each player shows his next opponent and how hard they are to face: the higher the number, the tougher the game. ${anyForm ? `Each club is scored from the real results in this league: <strong>points per game</strong> across the season and, counting more heavily, their <strong>last 6 games</strong>, plus <strong>goal difference</strong>. The 20 clubs are then ranked and split into five equal bands, so about four clubs sit in each. Each week uses only the results played <em>before</em> it, so going back to an earlier week shows how hard the opponents looked at that time.` : `Ratings come from a baseline until clubs have played enough games (4) to be rated on real results; after that they update automatically as results come in.`} A club marked ✎ has been set by hand. Grey means no rating yet.
       </div>
     </div>`;
 }
@@ -3086,7 +3087,7 @@ function renderPitchView(team) {
         ${rows.map((cards) => `<div class="pitch-row">${cards.map((p) => renderPitchCard(p, pitchViewWeek)).join("")}</div>`).join("")}
       </div>
     </div>
-    ${renderDifficultyExplainer()}
+    ${renderDifficultyExplainer(pitchViewWeek)}
   `;
 }
 
