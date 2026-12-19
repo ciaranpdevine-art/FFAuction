@@ -258,7 +258,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "226"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "227"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -3010,7 +3010,7 @@ function renderPitchCard(p, week) {
         ${photo}
         <span class="pc-pts ${gwPts === undefined ? "none" : ""}">${gwPts !== undefined ? gwPts : "–"}</span>
       </div>
-      <div class="pc-name" title="${esc(p.name)}">${esc(p.name)}</div>
+      <div class="pc-name" title="${esc(p.name)}"${(() => { const c = getFlagColour(p); return c ? ` style="background:${c.bg};color:${c.fg};"` : ""; })()}>${esc(p.name)}</div>
       <div class="pc-fix" style="background:${fixBg};color:${fixFg};">${nextFixture ? `${esc(clubCode(nextFixture.opponent))} (${nextFixture.isHome ? "H" : "A"})` : "—"}</div>
     </div>
   `;
@@ -3775,6 +3775,14 @@ function injuryFlagHtml(p) {
   if (p.injured) return `<span title="Injured">🚩</span> ` + yh;
   const a = getAvailability(p);
   return (a ? `<span title="${esc(a.label + " — " + a.text)}">${a.icon}</span> ` : "") + yh;
+}
+// Colour for the name label on pitch cards: red = out/injured/suspended, orange = doubtful, yellow = one booking from a ban.
+function getFlagColour(p) {
+  const a = getAvailability(p);
+  if (p.injured || (a && ["i", "s", "u", "n"].includes(a.status))) return { bg: "#D64545", fg: "#fff" };
+  if (a) return { bg: "#F29A2E", fg: "#1a1a1a" };
+  if (getYellowWatch(p)) return { bg: "#F2D43D", fg: "#1a1a1a" };
+  return null;
 }
 function injuryFlagText(p) {
   const y = getYellowWatch(p) ? "🟨" : "";
