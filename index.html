@@ -256,7 +256,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "205"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "206"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -2995,7 +2995,7 @@ function renderRosterCard(seasonTotals) {
           ${renderPlayerPhotoImg(p, 44) || "<span></span>"}
           <span class="roster-player-info">
             <span class="roster-player-name">${p.position ? `<span class="pos-badge">${p.position}</span>` : ""}${p.injured ? `<span title="Injured">🚩</span> ` : ""}${p.international ? `<span title="International duty">✈️</span> ` : ""}${p.customTag ? `<span>${esc(p.customTag)}</span> ` : ""}${esc(p.name)}</span>
-            <span class="club-line"><span class="club-name">${esc(p.club || "")}</span> <span class="muted" style="margin:0;font-size:11.5px;">· ${fmtCost(p.cost || 0)}</span>${signedWk ? ` <span style="margin:0 0 0 2px;font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:999px;background:#dcebd9;color:var(--pitch);white-space:nowrap;">Signed GW${signedWk}</span>` : ""}</span>
+            <span class="club-line" style="flex-wrap:wrap;gap:3px 6px;"><span class="club-name" style="white-space:nowrap;">${esc(p.club || "")}</span> <span class="muted" style="margin:0;font-size:11.5px;white-space:nowrap;">· ${fmtCost(p.cost || 0)}</span>${signedWk ? ` <span style="margin:0 0 0 2px;font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:999px;background:#dcebd9;color:var(--pitch);white-space:nowrap;">Signed GW${signedWk}</span>` : ""}</span>
             ${lastWk ? `<span style="display:flex;gap:3px;align-items:center;margin-top:3px;">${form.map(chip).join("")}</span>${showSince ? `<span class="muted" style="margin:3px 0 0;font-size:11.5px;">Since GW${winFrom}: <strong style="color:var(--ink);">${since}</strong> pts</span>` : ""}` : ""}
           </span>
           <div style="text-align:center;">
