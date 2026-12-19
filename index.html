@@ -258,7 +258,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "222"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "223"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -373,7 +373,7 @@ let mainData = null; // raw league/main document (everything except scores/playe
 let weeksData = {}; // { [week]: { scores: {playerId: points}, playerStats: {playerId: {...}} } } from league/main/weeks
 let activeGroupId = null; // which group the public visitor is viewing (from ?group=xx in the URL)
 let adminGroupId = null; // which group the admin is currently managing
-let adminTab = "league";
+let adminTab = "scores";
 let view = "public"; // public | login | admin
 let moreMenuOpen = false;
 let subView = "table"; // table | teams (public view only)
@@ -5089,6 +5089,7 @@ function handleAction(e) {
       isAdmin = true;
       sessionStorage.setItem("isAdmin", "true");
       view = "admin";
+      adminTab = "scores";
       pauseSync = true;
       scoreWeek = data.totalWeeks || 1;
       lastSeenTotalWeeksForScore = data.totalWeeks;
