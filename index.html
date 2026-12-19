@@ -258,7 +258,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "214"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "215"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -393,6 +393,7 @@ let playerWeekDetail = null; // { playerId, week }
 let playerSeasonStatsModalId = null;
 let playerMinsModalId = null;
 let fixtureModalId = null;
+let fixtureModalTab = "points"; // points | events
 let clubModalName = null; // club whose season fixtures/results are showing
 let leaderboardStatKey = null;
 let leaderboardExpandedTeam = null;
@@ -2345,6 +2346,46 @@ function renderFixtureModal() {
   const side = (club, rows) => `
     <div class="list-group-head">${esc(club)}${doubleWeek(club) ? ` <span class="muted" style="margin:0;font-weight:400;text-transform:none;">(two games this week — points cover both)</span>` : ""}</div>
     ${rows.length ? rows.map(playerRow).join("") : `<div class="muted" style="padding:10px 16px;margin:0;">No-one from this club is in a manager's squad.</div>`}`;
+  // ---- Match events tab ----
+  // Stats are stored per player per gameweek, so in a normal week these are this match. Goals no one in
+  // the pool scored (or own goals) show as "Other": the club's goals that week minus the pool scorers'.
+  const clubWeekGoals = (club) => (data.fixtures || [])
+    .filter((x) => Number(x.week) === week && (lc(x.homeClub) === lc(club) || lc(x.awayClub) === lc(club)))
+    .reduce((sum, x) => {
+      const isHome = lc(x.homeClub) === lc(club);
+      const v = isHome ? x.homeScore : x.awayScore;
+      return sum + (v === null || v === undefined || v === "" ? 0 : Number(v));
+    }, 0);
+  const evChip = (p, n, suffix) => {
+    const owner = ownerOf(p.id);
+    return `<span style="cursor:pointer;" data-action="show-player-points-modal" data-player-id="${p.id}">${esc(p.name)}${n > 1 ? ` ×${n}` : ""}${suffix || ""}</span>${owner ? ` <span class="muted" style="margin:0;font-size:11px;">(${esc(getInitials(owner.name))})</span>` : ""}`;
+  };
+  const eventsSide = (club) => {
+    const pool = data.players.filter((p) => lc(p.club) === lc(club)).map((p) => ({ p, st: ((data.playerStats || {})[p.id] || {})[week] || {} }));
+    const pick = (key) => pool.filter((x) => (Number(x.st[key]) || 0) > 0).sort((a, b) => (Number(b.st[key]) || 0) - (Number(a.st[key]) || 0));
+    const goals = pick("goals");
+    const poolGoals = goals.reduce((a, x) => a + (Number(x.st.goals) || 0), 0);
+    const other = Math.max(0, clubWeekGoals(club) - poolGoals);
+    const goalParts = goals.map((x) => evChip(x.p, Number(x.st.goals))).concat(other ? [`<span>Other${other > 1 ? ` ×${other}` : ""}</span>`] : []);
+    const line = (icon, label, parts) => `
+      <div style="display:flex;gap:8px;padding:6px 16px;font-size:13.5px;border-top:1px solid var(--line);">
+        <span style="width:22px;flex-shrink:0;">${icon}</span>
+        <span style="flex:1;min-width:0;"><span class="muted" style="margin:0;font-size:11.5px;">${label}</span><br>${parts.length ? parts.join(", ") : `<span class="muted" style="margin:0;">–</span>`}</span>
+      </div>`;
+    return `
+      <div class="list-group-head">${esc(club)}${doubleWeek(club) ? ` <span class="muted" style="margin:0;font-weight:400;text-transform:none;">(two games this week — covers both)</span>` : ""}</div>
+      ${line("⚽", "Goals", goalParts)}
+      ${line("🅰️", "Assists", pick("assists").map((x) => evChip(x.p, Number(x.st.assists))))}
+      ${line("🟨", "Yellow cards", pick("yellowCards").map((x) => evChip(x.p, Number(x.st.yellowCards))))}
+      ${line("🟥", "Red cards", pick("redCards").map((x) => evChip(x.p, Number(x.st.redCards))))}
+      ${line("⭐", "Bonus points", pick("bonusPoints").map((x) => evChip(x.p, 1, ` (${Number(x.st.bonusPoints)})`)))}`;
+  };
+  const eventsPlayed = hasResult && data.players.some((p) => (lc(p.club) === lc(f.homeClub) || lc(p.club) === lc(f.awayClub)) && (data.scores[p.id] || {})[week] !== undefined);
+  const tabBar = `
+    <div class="week-bar" style="padding:0 16px 8px;">
+      <button class="week-chip ${fixtureModalTab === "points" ? "active" : ""}" data-action="set-fixture-tab" data-tab="points">Points</button>
+      <button class="week-chip ${fixtureModalTab === "events" ? "active" : ""}" data-action="set-fixture-tab" data-tab="events">Match events</button>
+    </div>`;
   return `
     <div class="modal-backdrop" data-action="close-fixture-modal">
       <div class="modal-box">
@@ -2353,9 +2394,11 @@ function renderFixtureModal() {
           <button class="modal-close-btn" data-action="close-fixture-modal">✕</button>
         </div>
         <div class="muted" style="padding:0 16px 8px;margin:0;font-size:12px;">Week ${week}${f.date ? " · " + esc(fmtFixtureDate(f.date)) : ""} · ${hasResult ? "Points each manager's players earned" : "Manager players in this game"}</div>
+        ${tabBar}
+        ${fixtureModalTab === "events" ? (eventsPlayed ? `${eventsSide(f.homeClub)}${eventsSide(f.awayClub)}<div class="muted" style="padding:8px 16px 12px;margin:0;font-size:11.5px;">Other is any goal by a player outside our pool, or an own goal. Initials show which manager owns the player.</div>` : `<div class="muted" style="padding:14px 16px;margin:0;">Match events appear once the game has been played and the points are in.</div>`) : `
         ${side(f.homeClub, home)}
-        ${side(f.awayClub, away)}
-        ${managerTotals.length ? `
+        ${side(f.awayClub, away)}`}
+        ${fixtureModalTab === "points" && managerTotals.length ? `
           <div class="list-group-head">Points by manager (this gameweek)</div>
           ${managerTotals.map(([name, total]) => `
             <div style="display:flex;justify-content:space-between;padding:8px 16px;border-top:1px solid var(--line);font-size:14px;"><span>${esc(name)}</span>${scoreTile(total, true, false, false)}</div>`).join("")}` : ""}
@@ -4813,7 +4856,8 @@ function handleAction(e) {
     clubModalName = null;
     render();
   }
-  else if (action === "show-fixture") { fixtureModalId = el.dataset.fixtureId; render(); }
+  else if (action === "show-fixture") { fixtureModalId = el.dataset.fixtureId; fixtureModalTab = "points"; render(); }
+  else if (action === "set-fixture-tab") { fixtureModalTab = el.dataset.tab; render(); }
   else if (action === "close-fixture-modal") {
     if (el.classList.contains("modal-backdrop") && e.target !== el) return;
     fixtureModalId = null;
