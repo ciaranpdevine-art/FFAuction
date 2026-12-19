@@ -332,6 +332,7 @@ async function main() {
   // Injury / availability, from the source's playerstats.csv (one row per player per gameweek — the latest
   // gameweek holds the current status). Only players who aren't fully fit are stored, so the data stays small.
   let availabilityChanged = 0;
+  let yellowCol = false, maxYellow = 0, yellowCount = 0;
   try {
     const ps = await fetchCsv("playerstats.csv");
     const latestGw = ps.reduce((m, r) => Math.max(m, Number(r.gw) || 0), 0);
@@ -351,7 +352,18 @@ async function main() {
         availabilityChanged++;
       }
       if (next) tally[status] = (tally[status] || 0) + 1;
+      // Season yellow-card total, kept only for players on 4+ so the data stays small (drives the ban warning).
+      if (r.yellow_cards !== undefined && r.yellow_cards !== "") {
+        yellowCol = true;
+        const yc = Number(r.yellow_cards) || 0;
+        if (yc > maxYellow) maxYellow = yc;
+        if (yc >= 4) yellowCount++;
+        const prevY = target.yellows;
+        if (yc >= 4) { if (prevY !== yc) { target.yellows = yc; availabilityChanged++; } }
+        else if (prevY !== undefined) { delete target.yellows; availabilityChanged++; }
+      }
     });
+    console.log(`Yellow cards: column ${yellowCol ? "found" : "MISSING"}; ${yellowCount} of your players on 4+; highest ${maxYellow}.`);
     console.log(`Availability (GW${latestGw}): ${JSON.stringify(tally)} of your players flagged; ${availabilityChanged} changed.`);
   } catch (e) { console.log(`Availability: skipped (${e.message}).`); }
 

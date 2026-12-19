@@ -258,7 +258,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "224"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "225"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -2487,6 +2487,7 @@ function renderPlayerPointsModal() {
           <button class="modal-close-btn" data-action="close-player-points-modal">✕</button>
         </div>
         ${(() => { const av = getAvailability(p); const manual = p.injured && !av; return av || manual ? `<div style="padding:8px 18px;font-size:13px;background:#fdf1e6;border-bottom:1px solid var(--line);">${av ? `${av.icon} <strong>${esc(av.label)}</strong> — ${esc(av.text)}` : `🚩 <strong>Injured</strong> (flagged by admin)`}</div>` : ""; })()}
+        ${(() => { const yw = getYellowWatch(p); return yw ? `<div style="padding:8px 18px;font-size:13px;background:#fdf8e1;border-bottom:1px solid var(--line);">🟨 <strong>Suspension watch</strong> — ${esc(yw.text)}</div>` : ""; })()}
         <div style="display:flex;gap:8px;justify-content:center;padding:12px 18px;border-bottom:1px solid var(--line);background:#F4EFE4;cursor:pointer;" data-action="show-player-season-stats" data-player-id="${p.id}">
           <div style="text-align:center;"><div class="stat-label">Season pts</div>${scoreTile(seasonPoints, true, false, false)}</div>
           ${isStatVisibleForPosition(p.position, "minutes") ? `<div style="text-align:center;" data-action="show-player-mins" data-player-id="${p.id}"><div class="stat-label">Season mins ▸</div>${scoreTile(seasonStats.minutes, true, false, false)}</div>
@@ -3752,16 +3753,34 @@ function getAvailability(p) {
   const text = (a.news || "").trim() || (a.chance !== null && a.chance !== undefined ? `${a.chance}% chance of playing` : info[1]);
   return { icon: info[0], label: info[1], text, chance: a.chance };
 }
+// ---- Yellow-card ban warning ----
+// Bans: 5 yellows by a club's 19th league game = 1 match, 10 by the 32nd = 2, 15 by the 38th = 3.
+function clubGamesPlayed(club) {
+  const ok = (v) => v !== null && v !== undefined && v !== "";
+  return (data.fixtures || []).filter((f) => (f.homeClub === club || f.awayClub === club) && ok(f.homeScore) && ok(f.awayScore)).length;
+}
+function getYellowWatch(p) {
+  if (!p || !p.yellows || data.autoAvailabilityEnabled === false) return null;
+  const g = clubGamesPlayed(p.club);
+  const tiers = [[5, 19, 1], [10, 32, 2], [15, 38, 3]];
+  const t = tiers.find(([limit, cutoff]) => g < cutoff && p.yellows < limit);
+  if (!t || p.yellows !== t[0] - 1) return null;
+  const left = t[1] - g;
+  return { yellows: p.yellows, ban: t[2], left, text: `${p.yellows} yellow cards — one more ${left === 1 ? "in his club's next game" : `in the next ${left} games`} means a ${t[2]}-match ban` };
+}
 // The little flag next to a player's name: your manual 🚩 wins, otherwise the automatic one.
 function injuryFlagHtml(p) {
-  if (p.injured) return `<span title="Injured">🚩</span> `;
+  const yw = getYellowWatch(p);
+  const yh = yw ? `<span title="${esc(yw.text)}">🟨</span> ` : "";
+  if (p.injured) return `<span title="Injured">🚩</span> ` + yh;
   const a = getAvailability(p);
-  return a ? `<span title="${esc(a.label + " — " + a.text)}">${a.icon}</span> ` : "";
+  return (a ? `<span title="${esc(a.label + " — " + a.text)}">${a.icon}</span> ` : "") + yh;
 }
 function injuryFlagText(p) {
-  if (p.injured) return "🚩";
+  const y = getYellowWatch(p) ? "🟨" : "";
+  if (p.injured) return "🚩" + y;
   const a = getAvailability(p);
-  return a ? a.icon : "";
+  return (a ? a.icon : "") + y;
 }
 
 function renderInjuredPlayersAdmin() {
@@ -3797,6 +3816,14 @@ function renderInjuredPlayersAdmin() {
             const owner = findOwningTeam(data, p.id, adminGroupId);
             return `<div class="manage-row" style="gap:8px;flex-wrap:wrap;"><span style="flex:1;min-width:140px;">${a.icon} ${esc(p.name)} <span class="muted" style="margin:0;font-size:12px;">· ${esc(p.club || "")} · ${esc(owner.name)}</span><br><span class="muted" style="margin:0;font-size:12px;">${esc(a.text)}</span></span></div>`;
           }).join("") : `<p class="muted">None of your managers' players are flagged.</p>`}`;
+      })()}
+      ${(() => {
+        const watch = data.players.map((p) => ({ p, w: getYellowWatch(p) })).filter((x) => x.w && findOwningTeam(data, x.p.id, adminGroupId));
+        if (!watch.length) return `<div class="group-label" style="margin-top:10px;">🟨 Suspension watch</div><p class="muted">None of your managers' players are one booking from a ban.</p>`;
+        return `<div class="group-label" style="margin-top:10px;">🟨 Suspension watch (${watch.length})</div>` + watch.map(({ p, w }) => {
+          const owner = findOwningTeam(data, p.id, adminGroupId);
+          return `<div class="manage-row" style="gap:8px;flex-wrap:wrap;"><span style="flex:1;min-width:140px;">🟨 ${esc(p.name)} <span class="muted" style="margin:0;font-size:12px;">· ${esc(p.club || "")} · ${esc(owner.name)}</span><br><span class="muted" style="margin:0;font-size:12px;">${esc(w.text)}</span></span></div>`;
+        }).join("");
       })()}
     </div>
   `;
