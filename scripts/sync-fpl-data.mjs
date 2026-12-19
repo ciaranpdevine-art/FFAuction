@@ -280,6 +280,8 @@ async function main() {
   // Rank the clubs by Elo and split them into five equal bands: strongest = 5 (hardest to face),
   // weakest = 1. Elo moves after every result, so this follows form with no manual upkeep. A rating
   // set by hand in Admin still wins over this (the app checks the manual one first).
+  console.log(`teams.csv columns: ${Object.keys(sourceTeams[0] || {}).join(", ")}`);
+  console.log(`teams.csv sample row: ${JSON.stringify(sourceTeams[0] || {})}`);
   const eloRows = sourceTeams
     .map((t) => ({ club: resolvedClubName[t.name], elo: Number(t.elo) }))
     .filter((x) => x.club && Number.isFinite(x.elo) && x.elo > 0)
