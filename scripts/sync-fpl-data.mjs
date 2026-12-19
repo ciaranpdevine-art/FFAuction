@@ -276,48 +276,27 @@ async function main() {
   const clubCodesChangedOnly = JSON.stringify(clubTeamCodes) !== JSON.stringify(mainData.clubTeamCodes || {});
   if (clubCodesChangedOnly) console.log(`Club crests: saved team codes for ${Object.keys(clubTeamCodes).length} club(s).`);
 
-  // Automatic club difficulty from each club's Elo rating (ClubElo, via the source's teams.csv).
+  // Baseline club difficulty from the source's strength ratings.
   // Rank the clubs by Elo and split them into five equal bands: strongest = 5 (hardest to face),
   // weakest = 1. Elo moves after every result, so this follows form with no manual upkeep. A rating
   // set by hand in Admin still wins over this (the app checks the manual one first).
-  // teams.csv's own `elo` column is empty in this dataset, so read each club's Elo from the most recent
-  // match files instead (home_team_elo / away_team_elo), stepping back a few weeks until every club has one.
-  const eloByCode = {};
-  const lastPlayedWeek = fixtures.reduce((m, f) => (f.homeScore !== null && f.homeScore !== undefined && f.homeScore !== "" ? Math.max(m, Number(f.week) || 0) : m), 0);
-  for (let w = lastPlayedWeek; w >= Math.max(1, lastPlayedWeek - 5) && Object.keys(eloByCode).length < sourceTeams.length; w--) {
-    try {
-      const rows = await fetchCsv(`By Gameweek/GW${w}/matches.csv`);
-      rows.forEach((r) => {
-        const ht = teamCodeToString(r.home_team), at = teamCodeToString(r.away_team);
-        if (ht && !(ht in eloByCode) && Number(r.home_team_elo) > 0) eloByCode[ht] = Number(r.home_team_elo);
-        if (at && !(at in eloByCode) && Number(r.away_team_elo) > 0) eloByCode[at] = Number(r.away_team_elo);
-      });
-    } catch (e) { /* that week's file isn't there yet — try the one before */ }
-  }
-  let eloSource = "match files";
-  let eloRows = sourceTeams
-    .map((t) => ({ club: resolvedClubName[t.name], elo: Number(t.elo) || eloByCode[teamCodeToString(t.code)] }))
+  // Baseline only: the FPL's own overall strength ratings (average of home and away). The dataset's Elo
+  // column is empty, and these don't move with form, so the app overrides this with a rating worked out
+  // from actual results once a club has played enough games (see getClubDifficulty in the app).
+  const eloRows = sourceTeams
+    .map((t) => ({ club: resolvedClubName[t.name], elo: (Number(t.strength_overall_home) + Number(t.strength_overall_away)) / 2 }))
     .filter((x) => x.club && Number.isFinite(x.elo) && x.elo > 0)
     .sort((a, b) => b.elo - a.elo);
-  if (eloRows.length < 10) {
-    // Last resort: the FPL's own overall strength ratings (average of home and away).
-    eloSource = "FPL strength ratings";
-    eloRows = sourceTeams
-      .map((t) => ({ club: resolvedClubName[t.name], elo: (Number(t.strength_overall_home) + Number(t.strength_overall_away)) / 2 }))
-      .filter((x) => x.club && Number.isFinite(x.elo) && x.elo > 0)
-      .sort((a, b) => b.elo - a.elo);
-  }
-  console.log(`Club difficulty source: ${eloSource}.`);
   const clubElo = {}, clubDifficultyAuto = {};
   eloRows.forEach((x, i) => {
     clubElo[x.club] = Math.round(x.elo);
     clubDifficultyAuto[x.club] = 5 - Math.min(4, Math.floor((i * 5) / eloRows.length));
   });
   if (eloRows.length >= 10) {
-    console.log("Club difficulty (from Elo, strongest first):");
-    eloRows.forEach((x) => console.log(`  ${clubDifficultyAuto[x.club]}  ${x.club}  (Elo ${Math.round(x.elo)})`));
+    console.log("Club difficulty baseline (FPL strength ratings; the app replaces it with a form-based rating):");
+    eloRows.forEach((x) => console.log(`  ${clubDifficultyAuto[x.club]}  ${x.club}  (strength ${x.elo})`));
   } else {
-    console.log(`Club difficulty: only ${eloRows.length} club(s) had a usable Elo — leaving the automatic ratings unchanged.`);
+    console.log(`Club difficulty: only ${eloRows.length} club(s) had a usable strength rating — leaving the automatic ratings unchanged.`);
   }
   const haveElo = eloRows.length >= 10;
   const difficultyChanged = haveElo && (JSON.stringify(clubDifficultyAuto) !== JSON.stringify(mainData.clubDifficultyAuto || {}) || JSON.stringify(clubElo) !== JSON.stringify(mainData.clubElo || {}));

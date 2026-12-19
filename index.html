@@ -258,7 +258,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "218"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "219"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -2729,8 +2729,40 @@ function renderPlayerList() {
 
 const DIFFICULTY_COLORS = { 1: "#1B5E20", 2: "#8BC34A", 3: "#F5A623", 4: "#EF5350", 5: "#B71C1C" };
 // A rating set by hand in Admin wins; otherwise the automatic one the sync works out from club Elo.
+let formDifficultyCache = { key: null, map: {} };
+// Works out each club's current strength from the results already stored: points per game over the
+// season and over the last 6 games, plus goal difference, then splits the clubs into five bands
+// (strongest = 5, hardest to face). Clubs with fewer than 4 games played fall back to the sync's baseline.
+function getFormDifficulty() {
+  const fx = data.fixtures || [];
+  const key = fx.length + "|" + fx.filter((f) => f.homeScore !== null && f.homeScore !== undefined && f.homeScore !== "").length + "|" + fx.reduce((a, f) => a + (Number(f.homeScore) || 0) * 3 + (Number(f.awayScore) || 0), 0);
+  if (formDifficultyCache.key === key) return formDifficultyCache.map;
+  const recs = {};
+  const add = (club, gf, ga, week) => { (recs[club] = recs[club] || []).push({ gf, ga, week }); };
+  fx.forEach((f) => {
+    const ok = (v) => v !== null && v !== undefined && v !== "";
+    if (!ok(f.homeScore) || !ok(f.awayScore)) return;
+    add(f.homeClub, Number(f.homeScore), Number(f.awayScore), Number(f.week));
+    add(f.awayClub, Number(f.awayScore), Number(f.homeScore), Number(f.week));
+  });
+  const ppg = (g) => g.length ? g.reduce((a, x) => a + (x.gf > x.ga ? 3 : x.gf === x.ga ? 1 : 0), 0) / g.length : 0;
+  const scored = Object.entries(recs).filter(([, g]) => g.length >= 4).map(([club, g]) => {
+    g.sort((a, b) => a.week - b.week);
+    const gd = g.reduce((a, x) => a + x.gf - x.ga, 0) / g.length;
+    return { club, score: 0.4 * ppg(g) + 0.6 * ppg(g.slice(-6)) + 0.25 * gd, ppg6: ppg(g.slice(-6)) };
+  }).sort((a, b) => b.score - a.score);
+  const map = {};
+  scored.forEach((x, i) => { map[x.club] = { rating: 5 - Math.min(4, Math.floor((i * 5) / scored.length)), ppg6: x.ppg6 }; });
+  formDifficultyCache = { key, map };
+  return map;
+}
+function getAutoDifficulty(club) {
+  const f = getFormDifficulty();
+  const k = Object.keys(f).find((c) => c.toLowerCase() === String(club || "").toLowerCase());
+  return k ? f[k].rating : ((data.clubDifficultyAuto || {})[club] || null);
+}
 function getClubDifficulty(club) {
-  return (data.clubDifficultyByClub || {})[club] || (data.clubDifficultyAuto || {})[club] || null;
+  return (data.clubDifficultyByClub || {})[club] || getAutoDifficulty(club) || null;
 }
 function renderDifficultyDot(opponentClub) {
   const rating = getClubDifficulty(opponentClub);
@@ -4250,15 +4282,17 @@ function renderFixturesAdmin(weekOptions) {
 
     <div class="card">
       <h2 class="card-title">Club difficulty</h2>
-      <p class="muted">Ratings now update <strong>automatically</strong> from each club's Elo rating (1 easiest to 5 hardest to face), refreshed by the sync, so they follow form. Tap a number to override a club by hand — the overridden rating is outlined in solid colour. Tap it again to hand that club back to Auto. Used for the fixture colour on the Pitch View.</p>
+      <p class="muted">Ratings now work themselves out <strong>automatically</strong> from real results — points per game over the season and the last 6 games, plus goal difference — then rank the clubs 1 (easiest) to 5 (hardest to face). They move as results come in. Tap a number to override a club by hand (solid colour); tap it again to hand it back to Auto. Used for the fixture colour on the Pitch View.</p>
       ${knownClubs.map((club) => {
         const manual = (data.clubDifficultyByClub || {})[club] || null;
-        const auto = (data.clubDifficultyAuto || {})[club] || null;
+        const auto = getAutoDifficulty(club);
         const current = manual || auto;
-        const elo = (data.clubElo || {})[club];
+        const fm = getFormDifficulty();
+        const fk = Object.keys(fm).find((c) => c.toLowerCase() === club.toLowerCase());
+        const elo = null;
         return `
         <div class="manage-row">
-          <span>${esc(club)} <span class="muted" style="margin:0;font-size:11px;">${manual ? "manual" : auto ? `auto${elo ? " · Elo " + elo : ""}` : "not set"}</span></span>
+          <span>${esc(club)} <span class="muted" style="margin:0;font-size:11px;">${manual ? "manual" : auto ? `auto${fk ? " · " + fm[fk].ppg6.toFixed(1) + " pts/game last 6" : " · baseline"}` : "not set"}</span></span>
           <div style="display:flex;gap:4px;">
             ${[1, 2, 3, 4, 5].map((n) => `<button class="icon-btn" data-action="set-club-difficulty" data-club="${esc(club)}" data-rating="${n}" style="background:${manual === n ? DIFFICULTY_COLORS[n] : auto === n && !manual ? DIFFICULTY_COLORS[n] + "55" : "transparent"};border-color:${DIFFICULTY_COLORS[n]};color:${manual === n ? "#fff" : "inherit"};">${n}</button>`).join("")}
           </div>
