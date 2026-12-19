@@ -134,7 +134,7 @@
   .pitch-card img { pointer-events: none; }
   .pitch-card.empty { opacity: 0.4; }
   .pc-photo { position: relative; width: 54px; height: 54px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,0.35); display: flex; align-items: center; justify-content: center; font-weight: 700; color: var(--muted); font-size: 15px; }
-  .pc-flags { position: absolute; top: -7px; left: -4px; font-size: 12px; line-height: 1; z-index: 2; filter: drop-shadow(0 1px 1px rgba(0,0,0,0.4)); }
+  .pc-flags { position: absolute; bottom: 7px; left: -6px; font-size: 12px; white-space: nowrap; line-height: 1; z-index: 2; filter: drop-shadow(0 1px 1px rgba(0,0,0,0.4)); }
   .pc-pts { position: absolute; top: -5px; right: -9px; min-width: 24px; padding: 2px 6px; background: #1E1B3A; color: #fff; font-family: 'IBM Plex Mono', monospace; font-weight: 700; font-size: 12px; line-height: 1.2; border-radius: 999px; text-align: center; border: 1.5px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.4); z-index: 2; }
   .pc-pts.none { background: rgba(30,27,58,0.55); font-weight: 500; }
   .pc-name { margin-top: -6px; position: relative; z-index: 1; background: #fff; color: var(--ink); font-size: 11px; font-weight: 700; line-height: 1.2; padding: 6px 6px 2px; border-radius: 7px 7px 0 0; max-width: 100%; box-sizing: border-box; min-width: 64px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-shadow: 0 1px 3px rgba(0,0,0,0.3); }
@@ -258,7 +258,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "225"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "226"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -4716,6 +4716,50 @@ function renderLeaderboardStatModal() {
   `;
 }
 
+// Report tab: every injury, doubt, suspension and ban warning across a group's squads, by manager.
+function renderInjurySuspensionReport(groupId) {
+  const sevOrder = { s: 0, u: 1, n: 2, i: 3, d: 4 };
+  const teams = groupTeams(data, groupId);
+  const rows = teams.map((t) => {
+    const items = getTeamRosterIds(data, t).map((id) => data.players.find((p) => p.id === id)).filter(Boolean).map((p) => {
+      const a = getAvailability(p), yw = getYellowWatch(p);
+      if (!a && !p.injured && !yw) return null;
+      const sev = p.injured && !a ? 3 : a ? (sevOrder[a.status] ?? 4) : 5;
+      const parts = [];
+      if (a) parts.push(`${a.icon} <strong>${esc(a.label)}</strong> — ${esc(a.text)}`);
+      else if (p.injured) parts.push(`🚩 <strong>Injured</strong> — flagged by admin`);
+      if (yw) parts.push(`🟨 <strong>Suspension watch</strong> — ${esc(yw.text)}`);
+      return { p, sev, html: parts.join("<br>") };
+    }).filter(Boolean).sort((x, y) => x.sev - y.sev);
+    return { t, items };
+  });
+  const total = rows.reduce((n, r) => n + r.items.length, 0);
+  const ranked = rows.slice().sort((a, b) => b.items.length - a.items.length);
+  return `
+    <div class="card" style="padding:0;overflow:hidden;">
+      <div style="padding:14px 16px 8px;">
+        <h2 class="card-title" style="margin:0 0 4px;">🩹 Injuries & Suspensions</h2>
+        <p class="muted" style="margin:0;font-size:13px;">${total ? `${total} player${total === 1 ? "" : "s"} across your squads flagged right now. Updates with each sync.` : "Nobody in your squads is flagged right now."}</p>
+      </div>
+      ${ranked.map(({ t, items }) => `
+        <div style="border-top:1px solid var(--line);">
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 16px;background:#faf6ee;">
+            <strong>${esc(t.name)}</strong>
+            <span class="muted" style="margin:0;font-size:12.5px;">${items.length ? `${items.length} flagged` : "All clear ✅"}</span>
+          </div>
+          ${items.map((x) => `
+            <div style="display:flex;align-items:flex-start;gap:10px;padding:8px 16px;cursor:pointer;" data-action="show-player-points-modal" data-player-id="${x.p.id}">
+              ${renderPlayerPhotoImg(x.p, 32)}
+              <span style="flex:1;min-width:0;font-size:13.5px;line-height:1.35;">
+                <span style="font-weight:700;">${x.p.position ? `<span class="pos-badge">${x.p.position}</span>` : ""}${esc(x.p.name)}</span> <span class="muted" style="margin:0;font-size:11.5px;">${esc(x.p.club || "")}</span><br>
+                <span style="font-size:12.5px;">${x.html}</span>
+              </span>
+            </div>`).join("")}
+        </div>`).join("")}
+    </div>
+  `;
+}
+
 function renderReportTabs() {
   const tabs = [
     ["weekly", "📋", "Weekly Report"],
@@ -4724,6 +4768,7 @@ function renderReportTabs() {
     ["totw", "⭐", "Team of the Week"],
     ["impact", "🔀", "Transfer Impact"],
     ["mins", "📊", "Insights"],
+    ["injuries", "🩹", "Injuries & Bans"],
   ];
   return `<div class="report-tabs">${tabs.map(([key, ico, label]) => `
     <button class="rt-btn ${reportSubTab === key ? "active" : ""}" data-action="set-report-subtab" data-subtab="${key}"><span class="rt-ico">${ico}</span><span>${label}</span></button>`).join("")}</div>`;
@@ -4773,7 +4818,7 @@ function renderReportPublic() {
     <div class="card">
       <h2 class="card-title">Weekly Report</h2>
       ${renderReportTabs()}
-      ${reportSubTab === "leaderboard" ? renderManagerLeaderboard(activeGroupId) : reportSubTab === "bestbuys" ? renderBestBuysAndDuds(activeGroupId) : reportSubTab === "totw" ? renderTeamOfTheWeek(activeGroupId) : reportSubTab === "impact" ? renderTransferImpact(activeGroupId) : reportSubTab === "mins" ? renderShortAppearances(activeGroupId) : `
+      ${reportSubTab === "leaderboard" ? renderManagerLeaderboard(activeGroupId) : reportSubTab === "bestbuys" ? renderBestBuysAndDuds(activeGroupId) : reportSubTab === "totw" ? renderTeamOfTheWeek(activeGroupId) : reportSubTab === "impact" ? renderTransferImpact(activeGroupId) : reportSubTab === "mins" ? renderShortAppearances(activeGroupId) : reportSubTab === "injuries" ? renderInjurySuspensionReport(activeGroupId) : `
       <div class="add-row" style="margin-bottom:14px;flex-wrap:wrap;">
         <select class="select" id="report-week-select" style="width:auto;">
           <option value="all" ${reportWeek === "all" ? "selected" : ""}>All Weeks</option>
@@ -4803,7 +4848,7 @@ function renderWeeklyReportAdmin(weekOptions) {
       </label>
       <p class="muted">Admin-only for now, so you can check it looks right before making it public. Pulls together whichever week's Points/Goals/Assists/Clean Sheets you've already entered.</p>
       ${renderReportTabs()}
-      ${reportSubTab === "leaderboard" ? renderManagerLeaderboard(adminGroupId) : reportSubTab === "bestbuys" ? renderBestBuysAndDuds(adminGroupId) : reportSubTab === "totw" ? renderTeamOfTheWeek(adminGroupId) : reportSubTab === "impact" ? renderTransferImpact(adminGroupId) : reportSubTab === "mins" ? renderShortAppearances(adminGroupId) : `
+      ${reportSubTab === "leaderboard" ? renderManagerLeaderboard(adminGroupId) : reportSubTab === "bestbuys" ? renderBestBuysAndDuds(adminGroupId) : reportSubTab === "totw" ? renderTeamOfTheWeek(adminGroupId) : reportSubTab === "impact" ? renderTransferImpact(adminGroupId) : reportSubTab === "mins" ? renderShortAppearances(adminGroupId) : reportSubTab === "injuries" ? renderInjurySuspensionReport(adminGroupId) : `
       <div class="add-row" style="margin-bottom:14px;flex-wrap:wrap;">
         <select class="select" id="report-week-select" style="width:auto;">
           <option value="all" ${reportWeek === "all" ? "selected" : ""}>All Weeks</option>
