@@ -280,12 +280,34 @@ async function main() {
   // Rank the clubs by Elo and split them into five equal bands: strongest = 5 (hardest to face),
   // weakest = 1. Elo moves after every result, so this follows form with no manual upkeep. A rating
   // set by hand in Admin still wins over this (the app checks the manual one first).
-  console.log(`teams.csv columns: ${Object.keys(sourceTeams[0] || {}).join(", ")}`);
-  console.log(`teams.csv sample row: ${JSON.stringify(sourceTeams[0] || {})}`);
-  const eloRows = sourceTeams
-    .map((t) => ({ club: resolvedClubName[t.name], elo: Number(t.elo) }))
+  // teams.csv's own `elo` column is empty in this dataset, so read each club's Elo from the most recent
+  // match files instead (home_team_elo / away_team_elo), stepping back a few weeks until every club has one.
+  const eloByCode = {};
+  const lastPlayedWeek = fixtures.reduce((m, f) => (f.homeScore !== null && f.homeScore !== undefined && f.homeScore !== "" ? Math.max(m, Number(f.week) || 0) : m), 0);
+  for (let w = lastPlayedWeek; w >= Math.max(1, lastPlayedWeek - 5) && Object.keys(eloByCode).length < sourceTeams.length; w--) {
+    try {
+      const rows = await fetchCsv(`By Gameweek/GW${w}/matches.csv`);
+      rows.forEach((r) => {
+        const ht = teamCodeToString(r.home_team), at = teamCodeToString(r.away_team);
+        if (ht && !(ht in eloByCode) && Number(r.home_team_elo) > 0) eloByCode[ht] = Number(r.home_team_elo);
+        if (at && !(at in eloByCode) && Number(r.away_team_elo) > 0) eloByCode[at] = Number(r.away_team_elo);
+      });
+    } catch (e) { /* that week's file isn't there yet — try the one before */ }
+  }
+  let eloSource = "match files";
+  let eloRows = sourceTeams
+    .map((t) => ({ club: resolvedClubName[t.name], elo: Number(t.elo) || eloByCode[teamCodeToString(t.code)] }))
     .filter((x) => x.club && Number.isFinite(x.elo) && x.elo > 0)
     .sort((a, b) => b.elo - a.elo);
+  if (eloRows.length < 10) {
+    // Last resort: the FPL's own overall strength ratings (average of home and away).
+    eloSource = "FPL strength ratings";
+    eloRows = sourceTeams
+      .map((t) => ({ club: resolvedClubName[t.name], elo: (Number(t.strength_overall_home) + Number(t.strength_overall_away)) / 2 }))
+      .filter((x) => x.club && Number.isFinite(x.elo) && x.elo > 0)
+      .sort((a, b) => b.elo - a.elo);
+  }
+  console.log(`Club difficulty source: ${eloSource}.`);
   const clubElo = {}, clubDifficultyAuto = {};
   eloRows.forEach((x, i) => {
     clubElo[x.club] = Math.round(x.elo);
