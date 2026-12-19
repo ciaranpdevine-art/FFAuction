@@ -256,7 +256,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "209"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "210"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -2998,8 +2998,8 @@ function renderRosterCard(seasonTotals) {
         <div class="pitch-toggle">
           <button class="${teamViewDisplayMode === "list" ? "active" : ""}" data-action="set-team-view-mode" data-mode="list">List View</button>
           <button class="${teamViewDisplayMode === "pitch" ? "active" : ""}" data-action="set-team-view-mode" data-mode="pitch">Pitch View</button>
-          <button class="${teamViewDisplayMode === "weekly" ? "active" : ""}" data-action="set-team-view-mode" data-mode="weekly">Weekly Pos</button>
           <button class="${teamViewDisplayMode === "stats" ? "active" : ""}" data-action="set-team-view-mode" data-mode="stats">Stats</button>
+          <button class="${teamViewDisplayMode === "weekly" ? "active" : ""}" data-action="set-team-view-mode" data-mode="weekly">Weekly Pos</button>
         </div>
       </div>
       ${teamViewDisplayMode === "pitch" ? renderPitchView(team) : ""}
