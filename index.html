@@ -258,7 +258,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "216"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "217"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -4136,7 +4136,7 @@ function renderAdmin(weekOptions) {
     ${adminTab === "fixtures" ? renderFixturesAdmin(weekOptions) : ""}
     ${adminTab === "transfers" ? renderTransfersAdmin(weekOptions) : ""}
     ${adminTab === "extras" ? renderCupGamesAdmin() : ""}
-    ${adminTab === "extras" ? renderStatVisibilityAdmin() + renderPrizesAdmin() : ""}
+    ${adminTab === "extras" ? renderStatVisibilityAdmin() + renderPrizesAdmin() + renderDataSizeAdmin() : ""}
     ${adminTab === "report" ? renderWeeklyReportAdmin(weekOptions) : ""}
     ${adminTab === "notify" ? renderNotifyAdmin() : ""}
   `;
@@ -4358,6 +4358,33 @@ function renderTransfersAdmin(weekOptions) {
       })()}
     </div>
   `;
+}
+
+// Rough size of the Firestore documents (JSON bytes). Firestore rejects any single document over 1 MiB.
+function renderDataSizeAdmin() {
+  const LIMIT = 1048576;
+  const bytes = (v) => { try { return new Blob([JSON.stringify(v === undefined ? null : v)]).size; } catch (e) { return 0; } };
+  const kb = (n) => (n / 1024).toFixed(n < 10240 ? 1 : 0) + " KB";
+  const core = mainData || {};
+  const total = bytes(core);
+  const fields = Object.keys(core).map((k) => [k, bytes(core[k])]).sort((a, b) => b[1] - a[1]).slice(0, 4);
+  const weekSizes = Object.entries(weeksData || {}).map(([w, d]) => [w, bytes(d)]).sort((a, b) => b[1] - a[1]);
+  const biggestWeek = weekSizes[0];
+  const pct = Math.round((total / LIMIT) * 100);
+  const col = pct >= 80 ? "#b3261e" : pct >= 50 ? "#EF9F27" : "#1D9E75";
+  const wpct = biggestWeek ? Math.round((biggestWeek[1] / LIMIT) * 100) : 0;
+  return `
+    <div class="card">
+      <h2 class="card-title">Data size</h2>
+      <p class="muted">Firestore refuses to save any single document over 1 MB. These are approximate sizes (the real figure is a little different).</p>
+      <div style="display:flex;justify-content:space-between;font-size:14px;margin:6px 0 4px;"><strong>Main document</strong><span>${kb(total)} of 1,024 KB · ${pct}%</span></div>
+      <div style="height:14px;border-radius:4px;overflow:hidden;background:#eee;"><div style="width:${Math.min(100, pct)}%;height:100%;background:${col};"></div></div>
+      <div class="muted" style="margin:6px 0 0;font-size:12px;">Biggest parts: ${fields.map(([k, n]) => `${esc(k)} ${kb(n)}`).join(" · ")}</div>
+      ${pct >= 70 ? `<div style="margin-top:8px;font-size:13px;color:#b3261e;font-weight:700;">Getting full — tell Claude so the biggest parts can be moved out before saves start failing.</div>` : ""}
+      <div style="display:flex;justify-content:space-between;font-size:14px;margin:14px 0 4px;"><strong>Biggest gameweek document</strong><span>${biggestWeek ? `GW${biggestWeek[0]} · ${kb(biggestWeek[1])} · ${wpct}%` : "none yet"}</span></div>
+      <div style="height:14px;border-radius:4px;overflow:hidden;background:#eee;"><div style="width:${Math.min(100, wpct)}%;height:100%;background:${wpct >= 80 ? "#b3261e" : wpct >= 50 ? "#EF9F27" : "#1D9E75"};"></div></div>
+      <div class="muted" style="margin:6px 0 0;font-size:12px;">${weekSizes.length} gameweek document${weekSizes.length === 1 ? "" : "s"} stored. Each week is its own document, so they don't add together against the limit.</div>
+    </div>`;
 }
 
 function renderNotifyAdmin() {
