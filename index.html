@@ -52,6 +52,31 @@
   }
   @media (max-width: 640px) { .hide-mobile { display: none; } }
 
+
+  /* ---- Festive (Christmas) theme: body.xmas ---- */
+  body.xmas { --chalk: #FBF6F0; --pitch: #17492F; --gold: #E0B341; --line: #E6D8D0; }
+  body.xmas .header { position: relative; background: linear-gradient(180deg, #1B5A39 0%, #123C27 100%); padding-bottom: 26px; border-bottom: 4px solid transparent; border-image: repeating-linear-gradient(135deg, #C62828 0 10px, #fff 10px 20px) 1; }
+  body.xmas .header::after { content: ""; position: absolute; left: 0; right: 0; bottom: -2px; height: 22px; pointer-events: none;
+    background:
+      radial-gradient(circle at 10px 14px, #ff4d4d 0 4px, transparent 5px),
+      radial-gradient(circle at 34px 16px, #ffd23f 0 4px, transparent 5px),
+      radial-gradient(circle at 58px 14px, #4dd2ff 0 4px, transparent 5px),
+      radial-gradient(circle at 82px 16px, #7dff7d 0 4px, transparent 5px),
+      linear-gradient(#0c2a1a, #0c2a1a) 0 6px / 100% 2px no-repeat;
+    background-size: 96px 22px, 96px 22px, 96px 22px, 96px 22px, 100% 22px; background-repeat: repeat-x, repeat-x, repeat-x, repeat-x, no-repeat;
+    animation: xmasTwinkle 1.8s ease-in-out infinite alternate; }
+  @keyframes xmasTwinkle { from { opacity: .55; } to { opacity: 1; } }
+  body.xmas .brand-mark { background: #C62828; color: #fff; font-size: 22px; box-shadow: 0 0 0 2px #fff, 0 0 10px rgba(255,255,255,0.5); }
+  body.xmas .brand-title { text-shadow: 0 0 12px rgba(255,255,255,0.35); }
+  body.xmas .card { border-top: 3px solid #C62828; }
+  body.xmas .bottom-nav { border-top: 3px solid #C62828; }
+  body.xmas .xmas-snow { position: fixed; inset: 0; z-index: 400; pointer-events: none; overflow: hidden; }
+  .xmas-snow { display: none; }
+  body.xmas .xmas-snow { display: block; }
+  .xmas-flake { position: absolute; top: -20px; color: #eaf6ff; text-shadow: 0 0 2px #4a7fb0, 0 0 4px rgba(74,127,176,0.6); animation: xmasFall linear infinite; will-change: transform; user-select: none; }
+  @keyframes xmasFall { 0% { transform: translate3d(0,-20px,0) rotate(0deg); } 100% { transform: translate3d(var(--drift, 20px), 105vh, 0) rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .xmas-flake, body.xmas .header::after { animation: none; } }
+
   .page { min-height: 100vh; }
   .header { background: var(--pitch); padding: 20px 16px; }
   .header-inner { max-width: 640px; margin: 0 auto; display: flex; justify-content: space-between; align-items: center; }
@@ -258,7 +283,7 @@ const FIREBASE_CONFIG = {
 };
 
 const ADMIN_PASSWORD_FALLBACK = "zxcvb"; // used until an admin sets a custom one
-const BUILD_NUMBER = "228"; // bump this by 1 every time a new file is handed over
+const BUILD_NUMBER = "229"; // bump this by 1 every time a new file is handed over
 
 let initializeApp, getFirestore, doc, setDoc, getDoc, onSnapshot, collection, writeBatch, deleteDoc;
 try {
@@ -814,6 +839,7 @@ function computeTeamTotals(d, week, groupId) {
 function render() {
   if (!data) { appEl.className = "center-msg"; appEl.textContent = "Loading table…"; return; }
   appEl.className = "page";
+  applyFestiveTheme();
   document.title = data.leagueName + " — Weekly Standings";
 
   // Remember horizontal scroll position of tab/chip bars so a full re-render
@@ -3494,15 +3520,50 @@ function renderGroupChooser() {
   `;
 }
 
+// ---- Festive theme: on automatically 1 Dec - 6 Jan unless the admin forces it on or off ----
+function isFestive() {
+  if (data && typeof data.festiveTheme === "boolean") return data.festiveTheme;
+  const d = new Date(), m = d.getMonth(), day = d.getDate();
+  return m === 11 || (m === 0 && day <= 6);
+}
+function applyFestiveTheme() {
+  const on = isFestive();
+  document.body.classList.toggle("xmas", on);
+  let snow = document.getElementById("xmas-snow");
+  if (on && !snow) {
+    snow = document.createElement("div");
+    snow.id = "xmas-snow"; snow.className = "xmas-snow"; snow.setAttribute("aria-hidden", "true");
+    const glyphs = ["❄", "❅", "❆", "•"];
+    snow.innerHTML = Array.from({ length: 26 }, (_, i) => {
+      const size = 9 + Math.round(Math.random() * 14), left = Math.round(Math.random() * 100), dur = 9 + Math.random() * 11, delay = -Math.random() * 20, drift = Math.round(Math.random() * 60 - 30);
+      return `<span class="xmas-flake" style="left:${left}%;font-size:${size}px;opacity:${(0.5 + Math.random() * 0.5).toFixed(2)};animation-duration:${dur.toFixed(1)}s;animation-delay:${delay.toFixed(1)}s;--drift:${drift}px;">${glyphs[i % glyphs.length]}</span>`;
+    }).join("");
+    document.body.appendChild(snow);
+  }
+}
+function renderFestiveAdmin() {
+  const mode = typeof data.festiveTheme === "boolean" ? (data.festiveTheme ? "on" : "off") : "auto";
+  return `
+    <div class="card">
+      <h2 class="card-title">🎄 Festive theme</h2>
+      <p class="muted" style="margin:0 0 10px;">Snowfall, fairy lights and a red-and-green header. Auto turns it on from 1 December to 6 January.</p>
+      <select class="select" id="festive-mode-select" style="width:auto;">
+        <option value="auto" ${mode === "auto" ? "selected" : ""}>Auto (Dec – early Jan)</option>
+        <option value="on" ${mode === "on" ? "selected" : ""}>Always on</option>
+        <option value="off" ${mode === "off" ? "selected" : ""}>Off</option>
+      </select>
+    </div>`;
+}
+
 function renderHeader() {
   return `
     <header class="header">
       <div class="header-inner">
         <div class="brand">
-          <button type="button" class="brand-mark" data-action="${view === "public" ? "view-login" : "view-public"}" aria-label="${view === "public" ? "Admin" : "Back to league"}">⚑</button>
+          <button type="button" class="brand-mark" data-action="${view === "public" ? "view-login" : "view-public"}" aria-label="${view === "public" ? "Admin" : "Back to league"}">${isFestive() ? "🎄" : "⚑"}</button>
           <div data-action="view-public">
             <h1 class="brand-title">
-              ${esc(data.leagueName)}
+              ${isFestive() ? "🎅 " : ""}${esc(data.leagueName)}
               ${connectionOk ? '<span class="live-dot" style="width:6px;height:6px;border-radius:50%;background:#D4A537;display:inline-block;margin-left:8px;"></span>' : ""}
             </h1>
           </div>
@@ -4304,7 +4365,7 @@ function renderAdmin(weekOptions) {
     ${adminTab === "fixtures" ? renderFixturesAdmin(weekOptions) : ""}
     ${adminTab === "transfers" ? renderTransfersAdmin(weekOptions) : ""}
     ${adminTab === "extras" ? renderCupGamesAdmin() : ""}
-    ${adminTab === "extras" ? renderStatVisibilityAdmin() + renderPrizesAdmin() + renderDataSizeAdmin() : ""}
+    ${adminTab === "extras" ? renderStatVisibilityAdmin() + renderPrizesAdmin() + renderFestiveAdmin() + renderDataSizeAdmin() : ""}
     ${adminTab === "report" ? renderWeeklyReportAdmin(weekOptions) : ""}
     ${adminTab === "notify" ? renderNotifyAdmin() : ""}
   `;
@@ -4937,6 +4998,8 @@ function bindEvents() {
     el.addEventListener("scroll", () => { scrollPositions[id] = el.scrollLeft; });
   });
   const bbWindowSelect = document.getElementById("bestbuys-window-select");
+  const festiveSelect = document.getElementById("festive-mode-select");
+  if (festiveSelect) festiveSelect.addEventListener("change", (e) => { const v = e.target.value; persist({ ...data, festiveTheme: v === "on" ? true : v === "off" ? false : null }); });
   if (bbWindowSelect) bbWindowSelect.addEventListener("change", (e) => { bestBuysWindowId = e.target.value; render(); });
   const weekSelect = document.getElementById("score-week-select");
   if (weekSelect) weekSelect.addEventListener("change", (e) => {
